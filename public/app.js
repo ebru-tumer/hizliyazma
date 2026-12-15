@@ -26,11 +26,41 @@ function show(v) {
 function getName() {
   return $('#name').value.replace(/\s+/g, ' ').trim();
 }
-function needName() {
+// Bu cihaza ait gizli kimlik. Kullanıcı adını bu kimliğe bağlarız.
+function getToken() {
+  let t = localStorage.getItem('hy-token');
+  if (!/^[a-f0-9]{32}$/.test(t || '')) {
+    const b = new Uint8Array(16);
+    crypto.getRandomValues(b);
+    t = [...b].map((x) => x.toString(16).padStart(2, '0')).join('');
+    localStorage.setItem('hy-token', t);
+  }
+  return t;
+}
+
+// Adı doğrular ve bu cihaza ait olup olmadığını sunucuya sorar.
+async function needName() {
   const n = getName();
   if (n.length < 2) {
     $('#home-error').textContent = 'Önce en az 2 karakterlik bir kullanıcı adı yaz.';
     $('#name').focus();
+    return null;
+  }
+  try {
+    const r = await fetch('/api/claim', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: n, token: getToken() }),
+    });
+    const j = await r.json();
+    if (!r.ok) {
+      $('#home-error').textContent = j.error || 'Bu ad kullanılamıyor.';
+      show('home');
+      $('#name').focus();
+      return null;
+    }
+  } catch {
+    $('#home-error').textContent = 'Sunucuya ulaşılamadı. Biraz sonra tekrar dene.';
     return null;
   }
   localStorage.setItem('hy-name', n);
@@ -323,7 +353,7 @@ function resetGameView(info) {
 
 // ---------- Tek başına ----------
 async function startSolo() {
-  const name = needName();
+  const name = await needName();
   if (!name) return;
   mode = 'solo';
   const words = await (await fetch('/api/words')).json();
@@ -340,7 +370,7 @@ async function startSolo() {
         const r = await fetch('/api/solo', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ name, words, ...data }),
+          body: JSON.stringify({ name, token: getToken(), words, ...data }),
         });
         const res = await r.json();
         if (!r.ok) throw new Error(res.error || 'Hata');
@@ -390,22 +420,22 @@ function leaveRoom(silent) {
   show('home');
 }
 
-function createRoom() {
-  const name = needName();
+async function createRoom() {
+  const name = await needName();
   if (!name) return;
   mode = 'room';
-  connect({ t: 'create', name });
+  connect({ t: 'create', name, token: getToken() });
 }
-function joinRoom(code) {
-  const name = needName();
-  if (!name) return;
+async function joinRoom(code) {
   code = (code || '').toUpperCase().trim();
   if (code.length < 3) {
     $('#home-error').textContent = 'Oda kodunu yaz.';
     return;
   }
+  const name = await needName();
+  if (!name) return;
   mode = 'room';
-  connect({ t: 'join', code, name });
+  connect({ t: 'join', code, name, token: getToken() });
 }
 
 function renderLobby() {
@@ -676,6 +706,30 @@ $('#btn-again').addEventListener('click', () => {
   show('lobby');
 });
 document.querySelectorAll('.tab').forEach((t) => t.addEventListener('click', () => loadBoard(t.dataset.mode)));
+
+// ---------- Kurtarma kodu ----------
+$('#rec-code').value = getToken();
+$('#rec-copy').addEventListener('click', async () => {
+  const inp = $('#rec-code');
+  try { await navigator.clipboard.writeText(inp.value); } catch { inp.select(); document.execCommand('copy'); }
+  $('#rec-copy').textContent = 'Kopyalandı ✓';
+  setTimeout(() => ($('#rec-copy').textContent = 'Kopyala'), 1500);
+});
+$('#rec-use').addEventListener('click', () => {
+  const code = $('#rec-input').value.trim().toLowerCase();
+  const msg = $('#rec-msg');
+  if (!/^[a-f0-9]{32}$/.test(code)) {
+    msg.className = 'small bad';
+    msg.textContent = 'Kod 32 karakterlik harf-rakam dizisi olmalı.';
+    return;
+  }
+  if (!confirm('Bu cihaz artık o koda ait kullanıcı adlarıyla oynayacak. Bu cihazın şu anki kodu değişecek. Devam edilsin mi?')) return;
+  localStorage.setItem('hy-token', code);
+  $('#rec-code').value = code;
+  $('#rec-input').value = '';
+  msg.className = 'small ok';
+  msg.textContent = 'Kod kullanıldı. Artık o kodun adlarıyla oynayabilirsin.';
+});
 
 // ---------- Açılış ----------
 $('#name').value = localStorage.getItem('hy-name') || '';

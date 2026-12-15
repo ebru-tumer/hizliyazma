@@ -36,6 +36,21 @@
         <button id="btn-join" class="btn">Katıl</button>
       </div>
       <p id="home-error" class="error"></p>
+
+      <details class="recovery">
+        <summary>Kurtarma kodu (başka cihaz veya tarayıcı için)</summary>
+        <p class="small muted">Kullanıcı adın bu cihaza bağlıdır. Başka bir cihazdan aynı adla oynamak istersen bu kodu orada gir. Kodu kimseyle paylaşma.</p>
+        <div class="linkrow">
+          <input id="rec-code" readonly>
+          <button id="rec-copy" class="btn">Kopyala</button>
+        </div>
+        <p class="small muted">Başka cihazdaki kodu bu cihazda kullanmak için:</p>
+        <div class="linkrow">
+          <input id="rec-input" maxlength="32" autocomplete="off" placeholder="Kurtarma kodu">
+          <button id="rec-use" class="btn">Kullan</button>
+        </div>
+        <p id="rec-msg" class="small"></p>
+      </details>
     </div>
   </section>
 

@@ -42,10 +42,31 @@ app.get('/api/history/:mode/:name', async (req, res) => {
   }
 });
 
+const TAKEN_MSG = 'Bu kullanıcı adı başka bir cihaza ait. Başka bir ad seç ya da o cihazdaki kurtarma kodunu gir.';
+
+// Kullanıcı adı bu cihaza ait mi (ya da boşsa sahiplen)?
+app.post('/api/claim', async (req, res) => {
+  const username = cleanName((req.body || {}).name);
+  if (username.length < 2) return res.status(400).json({ error: 'Kullanıcı adı en az 2 karakter olmalı.' });
+  try {
+    if (!(await db.claim(username, (req.body || {}).token))) return res.status(403).json({ error: TAKEN_MSG });
+    res.json({ ok: true, name: username });
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ error: 'Sunucu hatası.' });
+  }
+});
+
 app.post('/api/solo', async (req, res) => {
-  const { name, words, typed, wrongChars } = req.body || {};
+  const { name, words, typed, wrongChars, token } = req.body || {};
   const username = cleanName(name);
   if (username.length < 2) return res.status(400).json({ error: 'Kullanıcı adı en az 2 karakter olmalı.' });
+  try {
+    if (!(await db.claim(username, token))) return res.status(403).json({ error: TAKEN_MSG });
+  } catch (e) {
+    console.error(e);
+    return res.status(500).json({ error: 'Sunucu hatası.' });
+  }
   if (!validWordList(words)) return res.status(400).json({ error: 'Geçersiz kelime listesi.' });
   const result = score(words, typed, wrongChars);
   if (!result) return res.status(400).json({ error: 'Geçersiz sonuç.' });
@@ -178,7 +199,7 @@ async function finalize(room) {
   room.status = 'results';
   const results = [];
   for (const p of room.players.values()) {
-    if (p.inRound && p.result) results.push({ id: p.id, name: p.name, ...p.result });
+    if (p.inRound && p.result) results.push({ id: p.id, name: p.name, baseName: p.baseName, ...p.result });
   }
   results.sort((a, b) => b.dbk - a.dbk || a.errorRate - b.errorRate);
   results.forEach((r, i) => (r.rank = i + 1));
@@ -188,7 +209,7 @@ async function finalize(room) {
     for (const r of results) {
       if (r.total > 0 && r.dbk <= MAX_DBK) {
         try {
-          await db.insert({ mode: 'room', username: r.name, roomCode: room.code, ...r });
+          await db.insert({ mode: 'room', roomCode: room.code, ...r, username: r.baseName });
         } catch (e) {
           console.error(e);
         }
@@ -226,6 +247,7 @@ function addPlayer(room, ws, name) {
     id: nextId++,
     ws,
     name: uniqueName(room, name),
+    baseName: name,
     ready: false,
     inRound: false,
     finished: false,
@@ -270,19 +292,30 @@ wss.on('connection', (ws) => {
     const room = ws.room;
 
     if (m.t === 'create' || m.t === 'join') {
-      if (p) return;
+      if (p || ws.joining) return;
       const name = cleanName(m.name);
       if (name.length < 2) return send(ws, { t: 'error', msg: 'Kullanıcı adı en az 2 karakter olmalı.' });
-      let r;
-      if (m.t === 'create') {
-        r = { code: newCode(), status: 'lobby', players: new Map(), hostId: null, words: [], timer: null, endsAt: 0 };
-        rooms.set(r.code, r);
-      } else {
-        r = rooms.get(String(m.code || '').toUpperCase().trim());
-        if (!r) return send(ws, { t: 'error', msg: 'Oda bulunamadı. Kodu kontrol et.', fatal: true });
-        if (r.players.size >= MAX_PLAYERS) return send(ws, { t: 'error', msg: 'Oda dolu.', fatal: true });
-      }
-      addPlayer(r, ws, name);
+      ws.joining = true;
+      db.claim(name, m.token)
+        .then((ok) => {
+          if (!ok) return send(ws, { t: 'error', msg: TAKEN_MSG, fatal: true });
+          if (ws.player || ws.readyState !== 1) return;
+          let r;
+          if (m.t === 'create') {
+            r = { code: newCode(), status: 'lobby', players: new Map(), hostId: null, words: [], timer: null, endsAt: 0 };
+            rooms.set(r.code, r);
+          } else {
+            r = rooms.get(String(m.code || '').toUpperCase().trim());
+            if (!r) return send(ws, { t: 'error', msg: 'Oda bulunamadı. Kodu kontrol et.', fatal: true });
+            if (r.players.size >= MAX_PLAYERS) return send(ws, { t: 'error', msg: 'Oda dolu.', fatal: true });
+          }
+          addPlayer(r, ws, name);
+        })
+        .catch((e) => {
+          console.error(e);
+          send(ws, { t: 'error', msg: 'Sunucu hatası.', fatal: true });
+        })
+        .finally(() => (ws.joining = false));
       return;
     }
 

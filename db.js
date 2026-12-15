@@ -21,8 +21,19 @@ async function init() {
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     )`);
     await pool.query('CREATE INDEX IF NOT EXISTS results_mode_dbk ON results (mode, dbk DESC)');
+    await pool.query(`CREATE TABLE IF NOT EXISTS owners (
+      key TEXT PRIMARY KEY,
+      username TEXT NOT NULL,
+      token_hash TEXT NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )`);
     impl = {
       kind: 'postgres',
+      async ownerClaim(key, username, hash) {
+        await pool.query('INSERT INTO owners (key, username, token_hash) VALUES ($1,$2,$3) ON CONFLICT (key) DO NOTHING', [key, username, hash]);
+        const { rows } = await pool.query('SELECT token_hash FROM owners WHERE key = $1', [key]);
+        return rows[0] ? rows[0].token_hash : null;
+      },
       async insert(r) {
         await pool.query(
           'INSERT INTO results (mode, username, dbk, correct, wrong, error_rate, keystrokes, room_code) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)',
@@ -54,7 +65,15 @@ async function init() {
       room_code TEXT,
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
-    CREATE INDEX IF NOT EXISTS results_mode_dbk ON results (mode, dbk DESC);`);
+    CREATE INDEX IF NOT EXISTS results_mode_dbk ON results (mode, dbk DESC);
+    CREATE TABLE IF NOT EXISTS owners (
+      key TEXT PRIMARY KEY,
+      username TEXT NOT NULL,
+      token_hash TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );`);
+    const ownerIns = db.prepare('INSERT OR IGNORE INTO owners (key, username, token_hash) VALUES (?,?,?)');
+    const ownerSel = db.prepare('SELECT token_hash FROM owners WHERE key = ?');
     const ins = db.prepare(
       'INSERT INTO results (mode, username, dbk, correct, wrong, error_rate, keystrokes, room_code) VALUES (?,?,?,?,?,?,?,?)'
     );
@@ -64,6 +83,11 @@ async function init() {
     );
     impl = {
       kind: 'sqlite',
+      async ownerClaim(key, username, hash) {
+        ownerIns.run(key, username, hash);
+        const row = ownerSel.get(key);
+        return row ? row.token_hash : null;
+      },
       async insert(r) {
         ins.run(r.mode, r.username, r.dbk, r.correct, r.wrong, r.errorRate, r.keystrokes, r.roomCode || null);
       },
@@ -116,4 +140,15 @@ async function history(mode, username, limit = 100) {
   };
 }
 
-module.exports = { init, leaderboard, history, insert: (r) => impl.insert(r) };
+// Kullanıcı adı sahipliği: ad ilk kullanan cihaza (gizli kimliğe) aittir.
+// Veritabanında kimliğin kendisi değil SHA-256 özeti saklanır.
+const crypto = require('crypto');
+const TOKEN_RE = /^[a-f0-9]{32}$/;
+async function claim(name, token) {
+  if (typeof token !== 'string' || !TOKEN_RE.test(token)) return false;
+  const hash = crypto.createHash('sha256').update(token).digest('hex');
+  const owner = await impl.ownerClaim(keyOf(name), name, hash);
+  return owner === hash;
+}
+
+module.exports = { init, leaderboard, history, claim, insert: (r) => impl.insert(r) };
