@@ -374,7 +374,7 @@ async function startSolo() {
         });
         const res = await r.json();
         if (!r.ok) throw new Error(res.error || 'Hata');
-        showResults([{ ...res, id: 'me' }], 'Sonucun', res.saved ? 'Sonuç liderlik tablosuna kaydedildi.' : '');
+        showResults([{ ...res, id: 'me' }], 'Sonucun', res.saved ? 'Sonuç liderlik tablosuna kaydedildi.' : 'Bu sonuç liderlik tablosuna KAYDEDİLMEDİ. ' + (res.reason || ''), !res.saved);
       } catch (e) {
         $('#game-hint').textContent = 'Sonuç gönderilemedi: ' + e.message;
       }
@@ -549,7 +549,14 @@ function handleMsg(m) {
       lastResults = m.results;
       spectateStop();
       $('#countdown').classList.add('hidden');
-      showResults(m.results, 'Sonuçlar · Oda ' + roomCode, m.results.length >= 2 ? 'Sonuçlar "Arkadaşlarla" liderlik tablosuna kaydedildi.' : '');
+      showResults(
+        m.results,
+        'Sonuçlar · Oda ' + roomCode,
+        m.results.length >= 2
+          ? 'Sonuçlar "Arkadaşlarla" liderlik tablosuna kaydedildi (hiç kelime tamamlamayanlar hariç).'
+          : 'Sonuçlar KAYDEDİLMEDİ: "Arkadaşlarla" tablosu için turu en az 2 kişinin bitirmesi gerekir.',
+        m.results.length < 2
+      );
       break;
     case 'left': {
       const s = strips.get(m.id);
@@ -575,17 +582,17 @@ function spectateStop() {
 }
 
 // ---------- Sonuç ekranı ----------
-function showResults(list, title, note) {
+function showResults(list, title, note, warn) {
   $('#results-title').textContent = title;
   const box = $('#results');
   box.replaceChildren();
-  list.forEach((r) => box.appendChild(buildResultCard(r, mode === 'solo' || r.id === myId)));
   if (note) {
     const p = document.createElement('p');
-    p.className = 'muted center';
+    p.className = warn ? 'savenote warn center' : 'savenote center';
     p.textContent = note;
     box.appendChild(p);
   }
+  list.forEach((r) => box.appendChild(buildResultCard(r, mode === 'solo' || r.id === myId)));
   $('#btn-again').textContent = mode === 'solo' ? 'Tekrar dene' : 'Yeni tur (Hazırım)';
   show('results');
 }

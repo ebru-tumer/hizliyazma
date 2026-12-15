@@ -71,15 +71,21 @@ app.post('/api/solo', async (req, res) => {
   const result = score(words, typed, wrongChars);
   if (!result) return res.status(400).json({ error: 'Geçersiz sonuç.' });
   let saved = false;
-  if (result.total > 0 && result.dbk <= MAX_DBK) {
+  let reason = '';
+  if (result.total === 0) {
+    reason = 'Hiç kelime tamamlanmadı. Her kelimeden sonra boşluk tuşuna basmalısın.';
+  } else if (result.dbk > MAX_DBK) {
+    reason = 'Sonuç olağan dışı yüksek olduğu için geçersiz sayıldı.';
+  } else {
     try {
       await db.insert({ mode: 'solo', username, ...result });
       saved = true;
     } catch (e) {
       console.error(e);
+      reason = 'Veritabanına yazılırken bir hata oldu. Biraz sonra tekrar dene.';
     }
   }
-  res.json({ name: username, saved, ...result });
+  res.json({ name: username, saved, reason, ...result });
 });
 
 app.get('/api/words', (req, res) => res.json(shuffle(WORDS)));
