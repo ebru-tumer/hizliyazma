@@ -22,6 +22,8 @@ function show(v) {
   views.forEach((n) => $('#view-' + n).classList.toggle('hidden', n !== v));
   document.querySelectorAll('.navbtn').forEach((b) => b.classList.toggle('active', b.dataset.go === v));
   window.scrollTo(0, 0);
+  // F5 sonrası hangi ekranda olduğumuzu hatırla
+  try { sessionStorage.setItem('hy-view', v === 'game' && mode === 'solo' ? 'solo' : v); } catch {}
   // F5 sonrası aynı sayfada kalmak için liderlik ekranını adres çubuğuna yaz
   try {
     if (v === 'board') history.replaceState(null, '', location.pathname + location.search + '#liderlik');
@@ -803,6 +805,7 @@ function spectateStop() {
 
 // ---------- Sonuç ekranı ----------
 function showResults(list, title, note, warn) {
+  try { sessionStorage.setItem('hy-results', JSON.stringify({ list, title, note, warn, mode })); } catch {}
   $('#results-title').textContent = title;
   const box = $('#results');
   box.replaceChildren();
@@ -977,11 +980,23 @@ if (urlCode) {
   $('#name').focus();
 }
 // F5 sonrası: aynı odaya otomatik geri dön, ya da liderlik ekranında kal
+function savedView() {
+  try { return sessionStorage.getItem('hy-view'); } catch { return null; }
+}
+function savedResults() {
+  try { return JSON.parse(sessionStorage.getItem('hy-results')); } catch { return null; }
+}
 let savedRoom = null;
 try { savedRoom = sessionStorage.getItem('hy-room'); } catch {}
 if (urlCode && savedRoom && savedRoom === urlCode.toUpperCase() && $('#name').value) {
   show('home');
   joinRoom(savedRoom);
+} else if (savedView() === 'solo' && $('#name').value) {
+  startSolo(); // tek başına oyun ortasında F5: oyun sıfırlanır ama oyun ekranında kalırız
+} else if (savedView() === 'results' && savedResults() && savedResults().mode === 'solo') {
+  const r = savedResults();
+  mode = 'solo';
+  showResults(r.list, r.title, r.note, r.warn);
 } else if (location.hash === '#liderlik') {
   show('board');
 } else {
