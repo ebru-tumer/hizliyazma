@@ -23,7 +23,7 @@ app.use(express.static(path.join(__dirname, 'public')));
 // ---------- HTTP API ----------
 app.get('/api/leaderboard/:mode', async (req, res) => {
   const mode = req.params.mode;
-  if (mode !== 'solo' && mode !== 'room') return res.status(400).json({ error: 'mode' });
+  if (!['solo', 'room', 'sentence'].includes(mode)) return res.status(400).json({ error: 'mode' });
   try {
     res.json(await db.leaderboard(mode, 50));
   } catch (e) {
@@ -34,7 +34,7 @@ app.get('/api/leaderboard/:mode', async (req, res) => {
 
 app.get('/api/history/:mode/:name', async (req, res) => {
   const mode = req.params.mode;
-  if (mode !== 'solo' && mode !== 'room') return res.status(400).json({ error: 'mode' });
+  if (!['solo', 'room', 'sentence'].includes(mode)) return res.status(400).json({ error: 'mode' });
   const name = cleanName(req.params.name);
   if (!name) return res.status(400).json({ error: 'name' });
   try {
@@ -191,7 +191,26 @@ function finishSentenceRound(room, winner) {
       wins: room.scores.get(p.baseName.toLocaleLowerCase('tr')) || 0,
     };
   });
-  broadcast(room, { t: 'sresults', sentence: room.sentence, winnerId: winner ? winner.id : null, results });
+  // Kazananın süresi 'Cümle yarışı' liderlik tablosuna yazılır (en az 2 yarışmacı varsa)
+  const saved = !!(winner && list.length >= 2);
+  if (saved) {
+    const w = results[0];
+    const dbk = w.dbk;
+    if (dbk > 0 && dbk <= MAX_DBK) {
+      db.insert({
+        mode: 'sentence',
+        roomCode: room.code,
+        username: winner.baseName,
+        dbk,
+        correct: len,
+        wrong: w.errs,
+        errorRate: Math.round((w.errs / len) * 10000) / 100,
+        keystrokes: len + w.errs,
+        timeMs: w.timeMs,
+      }).catch((e) => console.error(e));
+    }
+  }
+  broadcast(room, { t: 'sresults', sentence: room.sentence, winnerId: winner ? winner.id : null, saved, results });
   sendRoom(room);
 }
 

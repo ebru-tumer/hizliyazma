@@ -20,6 +20,7 @@ async function init() {
       room_code TEXT,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     )`);
+    await pool.query('ALTER TABLE results ADD COLUMN IF NOT EXISTS time_ms INT');
     await pool.query('CREATE INDEX IF NOT EXISTS results_mode_dbk ON results (mode, dbk DESC)');
     await pool.query(`CREATE TABLE IF NOT EXISTS owners (
       key TEXT PRIMARY KEY,
@@ -36,13 +37,13 @@ async function init() {
       },
       async insert(r) {
         await pool.query(
-          'INSERT INTO results (mode, username, dbk, correct, wrong, error_rate, keystrokes, room_code) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)',
-          [r.mode, r.username, r.dbk, r.correct, r.wrong, r.errorRate, r.keystrokes, r.roomCode || null]
+          'INSERT INTO results (mode, username, dbk, correct, wrong, error_rate, keystrokes, room_code, time_ms) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)',
+          [r.mode, r.username, r.dbk, r.correct, r.wrong, r.errorRate, r.keystrokes, r.roomCode || null, r.timeMs || null]
         );
       },
       async top(mode, limit) {
         const { rows } = await pool.query(
-          `SELECT username, dbk, correct, wrong, error_rate AS "errorRate", keystrokes, created_at AS "createdAt"
+          `SELECT username, dbk, correct, wrong, error_rate AS "errorRate", keystrokes, time_ms AS "timeMs", created_at AS "createdAt"
            FROM results WHERE mode = $1 ORDER BY dbk DESC, error_rate ASC, created_at ASC LIMIT $2`,
           [mode, limit]
         );
@@ -72,13 +73,14 @@ async function init() {
       token_hash TEXT NOT NULL,
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );`);
+    if (!db.prepare('PRAGMA table_info(results)').all().some((c) => c.name === 'time_ms')) db.exec('ALTER TABLE results ADD COLUMN time_ms INTEGER');
     const ownerIns = db.prepare('INSERT OR IGNORE INTO owners (key, username, token_hash) VALUES (?,?,?)');
     const ownerSel = db.prepare('SELECT token_hash FROM owners WHERE key = ?');
     const ins = db.prepare(
-      'INSERT INTO results (mode, username, dbk, correct, wrong, error_rate, keystrokes, room_code) VALUES (?,?,?,?,?,?,?,?)'
+      'INSERT INTO results (mode, username, dbk, correct, wrong, error_rate, keystrokes, room_code, time_ms) VALUES (?,?,?,?,?,?,?,?,?)'
     );
     const sel = db.prepare(
-      `SELECT username, dbk, correct, wrong, error_rate AS errorRate, keystrokes, created_at AS createdAt
+      `SELECT username, dbk, correct, wrong, error_rate AS errorRate, keystrokes, time_ms AS timeMs, created_at AS createdAt
        FROM results WHERE mode = ? ORDER BY dbk DESC, error_rate ASC, created_at ASC LIMIT ?`
     );
     impl = {
@@ -89,7 +91,7 @@ async function init() {
         return row ? row.token_hash : null;
       },
       async insert(r) {
-        ins.run(r.mode, r.username, r.dbk, r.correct, r.wrong, r.errorRate, r.keystrokes, r.roomCode || null);
+        ins.run(r.mode, r.username, r.dbk, r.correct, r.wrong, r.errorRate, r.keystrokes, r.roomCode || null, r.timeMs || null);
       },
       async top(mode, limit) {
         return sel.all(mode, limit);

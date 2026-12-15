@@ -618,9 +618,9 @@ function showSentenceResults(m) {
   $('#results-title').textContent = 'Cümle yarışı · Oda ' + roomCode;
   const win = m.results.find((r) => r.id === m.winnerId);
   const note = document.createElement('p');
-  note.className = win ? 'savenote center' : 'savenote warn center';
+  note.className = win && m.saved ? 'savenote center' : 'savenote warn center';
   note.textContent = win
-    ? `Kazanan: ${win.name} · ${fmt((win.timeMs / 1000).toFixed(1))} sn · ${win.dbk} DBK`
+    ? `Kazanan: ${win.name} · ${fmt((win.timeMs / 1000).toFixed(1))} sn · ${win.dbk} DBK · ` + (m.saved ? 'Cümle yarışı liderlik tablosuna kaydedildi.' : 'KAYDEDİLMEDİ: tablo için turda en az 2 kişi olmalı.')
     : 'Süre doldu, cümleyi kimse bitiremedi.';
   box.appendChild(note);
   const quote = document.createElement('div');
@@ -827,6 +827,13 @@ async function loadBoard(tab) {
   document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('active', t.dataset.mode === tab));
   const body = $('#board-table tbody');
   body.replaceChildren();
+  const sentenceTab = tab === 'sentence';
+  $('#board-table thead').innerHTML = sentenceTab
+    ? '<tr><th>#</th><th>Kullanıcı</th><th>En iyi DBK</th><th>En iyi süre</th><th>Hata</th><th>Galibiyet</th><th>Ort. DBK</th></tr>'
+    : '<tr><th>#</th><th>Kullanıcı</th><th>En iyi DBK</th><th>Doğru</th><th>Yanlış</th><th>Hata %</th><th>Oyun</th><th>Ort. DBK</th></tr>';
+  $('#board-note').textContent = sentenceTab
+    ? 'Cümle yarışında turu kazananların süresi kaydedilir (en az 2 yarışmacı olan odalarda). DBK = cümlenin harf sayısı ÷ 5 ÷ geçen dakika. Geçmişini görmek için kullanıcı adına tıkla.'
+    : 'Her kullanıcının en yüksek DBK (dakika başına kelime) sonucu gösterilir. Tüm oyunların kaydedilir; geçmişini görmek için kullanıcı adına tıkla.';
   let rows = [];
   try {
     rows = await (await fetch('/api/leaderboard/' + tab)).json();
@@ -835,7 +842,9 @@ async function loadBoard(tab) {
   $('#board-table').classList.toggle('hidden', rows.length === 0);
   rows.forEach((r, i) => {
     const tr = document.createElement('tr');
-    const cells = [String(i + 1).padStart(2, '0'), r.username, r.dbk, r.correct, r.wrong, '% ' + fmt(Number(r.errorRate).toFixed(2)), r.games, r.avgDbk];
+    const cells = sentenceTab
+      ? [String(i + 1).padStart(2, '0'), r.username, r.dbk, fmt((r.timeMs / 1000).toFixed(1)) + ' sn', r.wrong, r.games, r.avgDbk]
+      : [String(i + 1).padStart(2, '0'), r.username, r.dbk, r.correct, r.wrong, '% ' + fmt(Number(r.errorRate).toFixed(2)), r.games, r.avgDbk];
     cells.forEach((c, j) => {
       const td = document.createElement('td');
       if (j === 1) {
@@ -870,8 +879,12 @@ async function openHistory(tab, name) {
     $('#history-summary').textContent = 'Geçmiş yüklenemedi.';
     return;
   }
-  $('#history-title').textContent = name + ' · ' + (tab === 'solo' ? 'Tek başına' : 'Arkadaşlarla');
-  $('#history-summary').textContent = `${h.games} oyun · en iyi ${h.best} DBK · ortalama ${h.avgDbk} DBK` + (h.games > h.rows.length ? ` · son ${h.rows.length} oyun gösteriliyor` : '');
+  const sentenceTab = tab === 'sentence';
+  $('#history-table thead').innerHTML = sentenceTab
+    ? '<tr><th>Tarih</th><th>DBK</th><th>Süre</th><th>Hata</th></tr>'
+    : '<tr><th>Tarih</th><th>DBK</th><th>Doğru</th><th>Yanlış</th><th>Hata %</th></tr>';
+  $('#history-title').textContent = name + ' · ' + (tab === 'solo' ? 'Tek başına' : tab === 'room' ? 'Arkadaşlarla' : 'Cümle yarışı');
+  $('#history-summary').textContent = `${h.games} ${sentenceTab ? 'galibiyet' : 'oyun'} · en iyi ${h.best} DBK · ortalama ${h.avgDbk} DBK` + (h.games > h.rows.length ? ` · son ${h.rows.length} oyun gösteriliyor` : '');
   let bestMarked = false;
   h.rows.forEach((r) => {
     const tr = document.createElement('tr');
@@ -879,7 +892,8 @@ async function openHistory(tab, name) {
       tr.className = 'best';
       bestMarked = true;
     }
-    const cells = [new Date(r.createdAt).toLocaleString('tr-TR', { dateStyle: 'short', timeStyle: 'short' }), r.dbk, r.correct, r.wrong, '% ' + fmt(Number(r.errorRate).toFixed(2))];
+    const when = new Date(r.createdAt).toLocaleString('tr-TR', { dateStyle: 'short', timeStyle: 'short' });
+    const cells = sentenceTab ? [when, r.dbk, fmt((r.timeMs / 1000).toFixed(1)) + ' sn', r.wrong] : [when, r.dbk, r.correct, r.wrong, '% ' + fmt(Number(r.errorRate).toFixed(2))];
     cells.forEach((c, j) => {
       const td = document.createElement('td');
       td.textContent = c;

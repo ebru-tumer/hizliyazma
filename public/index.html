@@ -126,10 +126,11 @@
       <div class="tabs">
         <button class="tab active" data-mode="solo">Tek başına</button>
         <button class="tab" data-mode="room">Arkadaşlarla</button>
+        <button class="tab" data-mode="sentence">Cümle yarışı</button>
       </div>
-      <p class="muted small">Her kullanıcının en yüksek DBK (dakika başına kelime) sonucu gösterilir. Tüm oyunların kaydedilir; geçmişini görmek için kullanıcı adına tıkla.</p>
+      <p id="board-note" class="muted small"></p>
       <table id="board-table">
-        <thead><tr><th>#</th><th>Kullanıcı</th><th>En iyi DBK</th><th>Doğru</th><th>Yanlış</th><th>Hata %</th><th>Oyun</th><th>Ort. DBK</th></tr></thead>
+        <thead></thead>
         <tbody></tbody>
       </table>
       <p id="board-empty" class="muted center hidden">Henüz sonuç yok. İlk sen ol!</p>
@@ -144,7 +145,7 @@
     <p id="history-summary" class="muted"></p>
     <div class="modal-scroll">
       <table id="history-table">
-        <thead><tr><th>Tarih</th><th>DBK</th><th>Doğru</th><th>Yanlış</th><th>Hata %</th></tr></thead>
+        <thead></thead>
         <tbody></tbody>
       </table>
     </div>
