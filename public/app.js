@@ -1,0 +1,641 @@
+'use strict';
+const $ = (s, el = document) => el.querySelector(s);
+const DURATION = 60;
+const fmt = (n) => String(n).replace('.', ',');
+
+// ---------- Durum ----------
+let ws = null;
+let myId = null;
+let roomCode = null;
+let roomPlayers = [];
+let roomStatus = 'lobby';
+let mode = null; // 'solo' | 'room'
+let game = null; // aktif oyun
+const strips = new Map(); // oyuncu id -> strip
+let lastResults = null;
+
+// ---------- Görünümler ----------
+const views = ['home', 'lobby', 'game', 'results', 'board'];
+function show(v) {
+  views.forEach((n) => $('#view-' + n).classList.toggle('hidden', n !== v));
+  document.querySelectorAll('.navbtn').forEach((b) => b.classList.toggle('active', b.dataset.go === v));
+  window.scrollTo(0, 0);
+  if (v === 'board') loadBoard(currentTab);
+}
+
+function getName() {
+  return $('#name').value.replace(/\s+/g, ' ').trim();
+}
+function needName() {
+  const n = getName();
+  if (n.length < 2) {
+    $('#home-error').textContent = 'Önce en az 2 karakterlik bir kullanıcı adı yaz.';
+    $('#name').focus();
+    return null;
+  }
+  localStorage.setItem('hy-name', n);
+  $('#home-error').textContent = '';
+  return n;
+}
+
+// ---------- Klavye ısı haritası (Türkçe F klavye) ----------
+const KB_ROWS = [
+  [['*', '+'], ['!', '1'], ['"', '2'], ['^', '3'], ['$', '4'], ['%', '5'], ['&', '6'], ["'", '7'], ['(', '8'], [')', '9'], ['=', '0'], ['?', '/'], ['_', '-'], 'Backspace:fill'],
+  ['Tab:w15', 'f', 'g', 'ğ', 'ı', 'o', 'd', 'r', 'n', 'h', 'p', 'q', 'w', 'Enter:fill'],
+  ['Caps Lock:w2', 'u', 'i', 'e', 'a', 'ü', 't', 'k', 'm', 'l', 'y', 'ş', 'x'],
+  ['Shift:w15', ['>', '<'], 'j', 'ö', 'v', 'c', 'ç', 'z', 's', 'b', [':', '.'], [';', ','], 'Shift:fill'],
+  ['Ctrl:w15', 'Alt:w15', 'Boşluk:space', 'Alt Gr:w2', 'Ctrl:fill'],
+];
+
+function buildKeyboard(counts, kind) {
+  const box = document.createElement('div');
+  box.className = 'kb';
+  const max = Math.max(1, ...Object.values(counts));
+  KB_ROWS.forEach((row) => {
+    const r = document.createElement('div');
+    r.className = 'r';
+    row.forEach((k) => {
+      const d = document.createElement('div');
+      d.className = 'key';
+      if (Array.isArray(k)) {
+        d.innerHTML = '<span></span>';
+        d.firstChild.innerHTML = '';
+        d.textContent = k[0] + ' ' + k[1];
+      } else if (k.includes(':')) {
+        const [label, cls] = k.split(':');
+        d.textContent = label;
+        d.classList.add(cls);
+      } else {
+        // Türkçe büyük harf: i -> İ, ı -> I
+        d.textContent = k.toLocaleUpperCase('tr');
+        const n = counts[k] || 0;
+        if (n > 0) {
+          const t = 0.25 + 0.75 * (n / max);
+          d.style.background = kind === 'wrong' ? `rgba(230, 30, 30, ${t})` : `rgba(60, 130, 210, ${t})`;
+          d.style.color = '#fff';
+          d.style.borderColor = 'transparent';
+          d.title = n + ' kez';
+        }
+      }
+      r.appendChild(d);
+    });
+    box.appendChild(r);
+  });
+  return box;
+}
+
+// ---------- Sonuç kartı ----------
+function buildResultCard(res, isMe) {
+  const wrap = document.createElement('div');
+  wrap.className = 'result' + (isMe ? ' me' : '');
+  const title = document.createElement('div');
+  title.className = 'result-name';
+  const left = document.createElement('span');
+  left.textContent = (res.rank ? res.rank + '. ' : '') + res.name + (isMe ? ' (sen)' : '');
+  const right = document.createElement('span');
+  right.textContent = res.dbk + ' DBK';
+  title.append(left, right);
+
+  const row = (label, val, cls) => `<div class="row"><span>${label}</span><span class="${cls || ''}">${val}</span></div>`;
+  const panels = document.createElement('div');
+  panels.className = 'panels';
+  panels.innerHTML =
+    `<div class="panel"><div class="head">BOŞLUK HESABI (Katiplik)</div>` +
+    row('Dakika Başına Kelime (DBK)', res.dbk) +
+    row('Toplam Yazılan Kelime', res.total) +
+    row('Doğru Yazılan Kelime', res.correct, 'green') +
+    row('Yanlış Yazılan Kelime', res.wrong) +
+    row('Hata Oranı', '% ' + fmt(res.errorRate.toFixed(2))) +
+    row('Tuşvuruşları', res.keystrokes) +
+    `<div class="row sm"><span><span class="green">Doğru</span> | <span class="redt">Yanlış</span></span><span><span class="green">${res.correctKeys}</span> | <span class="redt">${res.wrongKeys}</span></span></div>` +
+    `<div class="row sm"><span>Dakika Başına Vuruş (DBV)</span><span>${res.correctKeys}</span></div></div>` +
+    `<div class="panel"><div class="head">VURUŞ HESABI (Şampiyona)</div>` +
+    row('Toplam Tuş Vuruşu', res.correctKeys) +
+    row('Toplam Kelime Sayısı', Math.round(res.correctKeys / 5)) +
+    row('Hata Sayısı', res.wrong, 'redt') +
+    row('Hata Oranı', '% ' + fmt(res.keyErrorRate.toFixed(2))) +
+    row('Test Süresi', '1:00') +
+    `</div>`;
+
+  const kbwrap = document.createElement('div');
+  kbwrap.className = 'kbwrap';
+  kbwrap.innerHTML = `<div class="kbtop"><span class="head">KLAVYE ISI HARİTASI</span><span class="kbtoggle"><button data-k="correct" title="Doğru yazılan harfler">✓</button><button data-k="wrong" class="on" title="Yanlış yazılan harfler">✕</button></span></div>`;
+  const holder = document.createElement('div');
+  kbwrap.appendChild(holder);
+  const draw = (k) => {
+    holder.replaceChildren(buildKeyboard(k === 'wrong' ? res.wrongChars : res.correctChars, k));
+    kbwrap.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.k === k));
+  };
+  kbwrap.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => draw(b.dataset.k)));
+  draw('wrong');
+
+  wrap.append(title, panels, kbwrap);
+  return wrap;
+}
+
+// ---------- Kelime şeridi (strip) ----------
+function createStrip(player, words, isMe, spectator) {
+  const el = document.createElement('div');
+  el.className = 'strip' + (isMe ? ' me' : '') + (spectator ? ' spectator' : '');
+  el.innerHTML =
+    `<div class="strip-head"><span class="nm"></span><span class="st"><b class="dbk">0</b> DBK · <span class="g">0</span> doğru · <span class="r">0</span> yanlış</span></div>` +
+    `<div class="words"><div class="words-inner"></div></div>`;
+  $('.nm', el).textContent = player.name + (isMe ? ' (sen)' : '');
+  const inner = $('.words-inner', el);
+  const spans = words.map((w) => {
+    const s = document.createElement('span');
+    s.textContent = w;
+    inner.append(s, ' ');
+    return s;
+  });
+  let typedEl = null;
+  if (isMe && !spectator) {
+    typedEl = document.createElement('input');
+    typedEl.className = 'typing';
+    typedEl.autocomplete = 'off';
+    typedEl.spellcheck = false;
+    typedEl.setAttribute('autocapitalize', 'off');
+    typedEl.disabled = true;
+    ['paste', 'cut', 'copy', 'drop'].forEach((ev) => typedEl.addEventListener(ev, (e) => e.preventDefault()));
+  } else {
+    typedEl = document.createElement('div');
+    typedEl.className = 'typed';
+  }
+  el.appendChild(typedEl);
+  const strip = { el, inner, spans, typedEl, scrollRow: 0 };
+  setStripState(strip, '', '', false);
+  return strip;
+}
+
+function setStripState(strip, status, cur, bad) {
+  const { spans } = strip;
+  for (let i = 0; i < spans.length; i++) {
+    const c = i < status.length ? (status[i] === '1' ? 'ok' : 'no') : i === status.length ? 'cur' + (bad ? ' bad' : '') : '';
+    if (spans[i].className !== c) spans[i].className = c;
+  }
+  const curSpan = spans[status.length];
+  if (curSpan) {
+    const off = curSpan.offsetTop - spans[0].offsetTop;
+    strip.inner.style.transform = `translateY(${-off}px)`;
+  }
+  if (strip.typedEl.tagName === 'DIV') strip.typedEl.textContent = cur;
+}
+
+function setStripStats(strip, dbk, correct, wrong) {
+  $('.dbk', strip.el).textContent = dbk;
+  $('.g', strip.el).textContent = correct;
+  $('.r', strip.el).textContent = wrong;
+}
+
+// ---------- Oyun motoru (kendi şeridim) ----------
+class Game {
+  constructor(words, strip, opts) {
+    this.words = words;
+    this.strip = strip;
+    this.opts = opts; // {autoStart, onProgress, onFinish}
+    this.idx = 0;
+    this.status = '';
+    this.typed = [];
+    this.wrongChars = '';
+    this.wordBad = false;
+    this.correctKeys = 0;
+    this.correct = 0;
+    this.wrong = 0;
+    this.running = false;
+    this.done = false;
+    this.startAt = 0;
+    this.input = strip.typedEl;
+    this.onInput = this.onInput.bind(this);
+    this.input.addEventListener('input', this.onInput);
+  }
+
+  enable() {
+    this.input.disabled = false;
+    this.input.value = '';
+    this.input.focus();
+  }
+
+  start() {
+    if (this.running || this.done) return;
+    this.running = true;
+    this.startAt = performance.now();
+    this.tick = setInterval(() => this.updateTimer(), 200);
+    this.updateTimer();
+  }
+
+  elapsed() {
+    return (performance.now() - this.startAt) / 1000;
+  }
+
+  updateTimer() {
+    const left = Math.max(0, DURATION - this.elapsed());
+    const s = Math.ceil(left);
+    const t = $('#timer');
+    t.textContent = Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+    t.classList.toggle('low', s <= 10);
+    if (left <= 0) this.finish();
+  }
+
+  onInput() {
+    if (this.done) return;
+    let v = this.input.value;
+    if (!this.running && this.opts.autoStart) {
+      if (v.trim() === '') {
+        this.input.value = '';
+        return;
+      }
+      this.start();
+    }
+    if (!this.running) {
+      this.input.value = '';
+      return;
+    }
+    if (/\s/.test(v)) {
+      const word = v.split(/\s+/)[0];
+      const rest = v.split(/\s+/).slice(1).join('');
+      if (word === '') {
+        this.input.value = '';
+        return;
+      }
+      this.commit(word);
+      this.input.value = rest;
+      v = rest;
+    }
+    const target = this.words[this.idx];
+    const bad = target === undefined ? false : !target.startsWith(v);
+    if (bad && !this.wordBad && v.length > 0) {
+      const ch = target && target[v.length - 1];
+      if (ch) this.wrongChars += ch;
+    }
+    this.wordBad = bad;
+    setStripState(this.strip, this.status, '', bad);
+    this.opts.onProgress && this.opts.onProgress(this.status, v);
+  }
+
+  commit(word) {
+    const target = this.words[this.idx];
+    if (target === undefined) return;
+    this.typed.push(word);
+    if (word === target) {
+      this.status += '1';
+      this.correct++;
+      this.correctKeys += target.length + 1;
+    } else {
+      this.status += '0';
+      this.wrong++;
+    }
+    this.idx++;
+    this.wordBad = false;
+    const dbk = Math.round(this.correctKeys / 5);
+    setStripStats(this.strip, dbk, this.correct, this.wrong);
+    setStripState(this.strip, this.status, '', false);
+  }
+
+  finish() {
+    if (this.done) return;
+    this.done = true;
+    this.running = false;
+    clearInterval(this.tick);
+    this.input.disabled = true;
+    this.input.removeEventListener('input', this.onInput);
+    $('#timer').textContent = '0:00';
+    this.opts.onFinish({ typed: this.typed, wrongChars: this.wrongChars });
+  }
+
+  destroy() {
+    clearInterval(this.tick);
+    this.done = true;
+    this.input.removeEventListener('input', this.onInput);
+  }
+}
+
+function resetGameView(info) {
+  if (game) game.destroy();
+  game = null;
+  strips.clear();
+  $('#strips').replaceChildren();
+  $('#timer').textContent = '1:00';
+  $('#timer').classList.remove('low');
+  $('#game-info').textContent = info || '';
+  $('#game-hint').textContent = '';
+  $('#countdown').classList.add('hidden');
+}
+
+// ---------- Tek başına ----------
+async function startSolo() {
+  const name = needName();
+  if (!name) return;
+  mode = 'solo';
+  const words = await (await fetch('/api/words')).json();
+  resetGameView('Tek başına · ' + name);
+  const strip = createStrip({ name }, words, true, false);
+  strips.set('me', strip);
+  $('#strips').appendChild(strip.el);
+  setStripState(strip, '', '', false);
+  game = new Game(words, strip, {
+    autoStart: true,
+    onFinish: async (data) => {
+      $('#game-hint').textContent = 'Süre doldu! Sonuç hesaplanıyor...';
+      try {
+        const r = await fetch('/api/solo', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name, words, ...data }),
+        });
+        const res = await r.json();
+        if (!r.ok) throw new Error(res.error || 'Hata');
+        showResults([{ ...res, id: 'me' }], 'Sonucun', res.saved ? 'Sonuç liderlik tablosuna kaydedildi.' : '');
+      } catch (e) {
+        $('#game-hint').textContent = 'Sonuç gönderilemedi: ' + e.message;
+      }
+    },
+  });
+  show('game');
+  game.enable();
+  $('#game-hint').textContent = 'Yazmaya başladığın anda 1 dakika başlar. Kelimeyi bitirince boşluk tuşuna bas.';
+}
+
+// ---------- Oda bağlantısı ----------
+function connect(first) {
+  closeWs();
+  const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+  ws = new WebSocket(`${proto}://${location.host}/ws`);
+  ws.onopen = () => ws.send(JSON.stringify(first));
+  ws.onmessage = (e) => handleMsg(JSON.parse(e.data));
+  ws.onclose = () => {
+    if (mode === 'room' && ws && roomCode) {
+      $('#home-error').textContent = 'Bağlantı koptu.';
+      leaveRoom(true);
+    }
+  };
+}
+function closeWs() {
+  if (ws) {
+    const w = ws;
+    ws = null;
+    try { w.close(); } catch {}
+  }
+}
+function wsSend(o) {
+  if (ws && ws.readyState === 1) ws.send(JSON.stringify(o));
+}
+
+function leaveRoom(silent) {
+  if (ws) wsSend({ t: 'leave' });
+  closeWs();
+  roomCode = null;
+  mode = null;
+  resetGameView();
+  history.replaceState(null, '', location.pathname);
+  show('home');
+}
+
+function createRoom() {
+  const name = needName();
+  if (!name) return;
+  mode = 'room';
+  connect({ t: 'create', name });
+}
+function joinRoom(code) {
+  const name = needName();
+  if (!name) return;
+  code = (code || '').toUpperCase().trim();
+  if (code.length < 3) {
+    $('#home-error').textContent = 'Oda kodunu yaz.';
+    return;
+  }
+  mode = 'room';
+  connect({ t: 'join', code, name });
+}
+
+function renderLobby() {
+  const ul = $('#lobby-players');
+  ul.replaceChildren();
+  roomPlayers.forEach((p) => {
+    const li = document.createElement('li');
+    const nm = document.createElement('span');
+    nm.textContent = p.name + (p.host ? ' 👑' : '') + (p.id === myId ? ' (sen)' : '');
+    if (p.id === myId) nm.className = 'you';
+    const b = document.createElement('span');
+    b.className = 'badge' + (p.ready ? ' ok' : '');
+    b.textContent = p.ready ? 'Hazır' : 'Bekliyor';
+    li.append(nm, b);
+    ul.appendChild(li);
+  });
+  const me = roomPlayers.find((p) => p.id === myId);
+  $('#btn-ready').textContent = me && me.ready ? 'Hazır değilim' : 'Hazırım';
+}
+
+function buildRoomGame(words, spectator) {
+  resetGameView('Oda ' + roomCode);
+  roomPlayers
+    .filter((p) => p.inRound || p.id === myId)
+    .sort((a, b) => (a.id === myId ? -1 : b.id === myId ? 1 : a.id - b.id))
+    .forEach((p) => {
+      if (!p.inRound && !spectator) return;
+      const isMe = p.id === myId && !spectator;
+      if (p.id === myId && spectator) return;
+      const strip = createStrip(p, words, isMe, !isMe && false);
+      strips.set(p.id, strip);
+      $('#strips').appendChild(strip.el);
+    });
+  const mine = strips.get(myId);
+  if (mine && !spectator) {
+    game = new Game(words, mine, {
+      autoStart: false,
+      onProgress: (status, cur) => wsSend({ t: 'progress', status, cur }),
+      onFinish: (data) => {
+        wsSend({ t: 'finish', ...data });
+        $('#game-hint').textContent = 'Süre doldu! Diğer oyuncular bekleniyor...';
+      },
+    });
+  }
+  show('game');
+}
+
+function handleMsg(m) {
+  switch (m.t) {
+    case 'joined':
+      myId = m.you;
+      roomCode = m.code;
+      $('#room-code').textContent = m.code;
+      $('#invite-link').value = `${location.origin}/?oda=${m.code}`;
+      history.replaceState(null, '', '?oda=' + m.code);
+      show('lobby');
+      break;
+    case 'room':
+      roomPlayers = m.players;
+      roomStatus = m.status;
+      renderLobby();
+      break;
+    case 'error':
+      $('#home-error').textContent = m.msg;
+      if (m.fatal || !roomCode) {
+        closeWs();
+        mode = null;
+        show('home');
+      }
+      break;
+    case 'countdown':
+      if (m.words) buildRoomGame(m.words, false);
+      if (game && game.input && !game.input.disabled) game.input.blur();
+      $('#countdown').textContent = m.n;
+      $('#countdown').classList.remove('hidden');
+      $('#game-hint').textContent = 'Hazır ol! Aynı kelimeler herkese gelecek.';
+      break;
+    case 'start':
+      $('#countdown').classList.add('hidden');
+      $('#game-hint').textContent = 'Başla! Kelimeyi bitirince boşluk tuşuna bas.';
+      if (game) {
+        game.enable();
+        game.start();
+      }
+      break;
+    case 'spectate':
+      buildRoomGame(m.words, true);
+      for (const [id, pr] of Object.entries(m.progress)) {
+        const s = strips.get(Number(id));
+        if (s) {
+          setStripState(s, pr.status, pr.cur, false);
+          setStripStats(s, pr.dbk, pr.correct, pr.wrong);
+        }
+      }
+      $('#game-hint').textContent = 'Tur devam ediyor, izleyici olarak katıldın. Bir sonraki turda sen de yarışırsın.';
+      spectateTimer(m.remaining);
+      break;
+    case 'progress': {
+      const s = strips.get(m.id);
+      if (s) {
+        setStripState(s, m.status, m.cur, false);
+        setStripStats(s, m.dbk, m.correct, m.wrong);
+      }
+      break;
+    }
+    case 'end':
+      if (game && !game.done) game.finish();
+      spectateStop();
+      break;
+    case 'results':
+      lastResults = m.results;
+      spectateStop();
+      $('#countdown').classList.add('hidden');
+      showResults(m.results, 'Sonuçlar · Oda ' + roomCode, m.results.length >= 2 ? 'Sonuçlar "Arkadaşlarla" liderlik tablosuna kaydedildi.' : '');
+      break;
+    case 'left': {
+      const s = strips.get(m.id);
+      if (s) s.el.style.opacity = '.4';
+      break;
+    }
+  }
+}
+
+let specTick = null;
+function spectateTimer(rem) {
+  spectateStop();
+  const end = performance.now() + rem * 1000;
+  specTick = setInterval(() => {
+    const s = Math.max(0, Math.ceil((end - performance.now()) / 1000));
+    $('#timer').textContent = Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+    if (s <= 0) spectateStop();
+  }, 250);
+}
+function spectateStop() {
+  clearInterval(specTick);
+  specTick = null;
+}
+
+// ---------- Sonuç ekranı ----------
+function showResults(list, title, note) {
+  $('#results-title').textContent = title;
+  const box = $('#results');
+  box.replaceChildren();
+  list.forEach((r) => box.appendChild(buildResultCard(r, mode === 'solo' || r.id === myId)));
+  if (note) {
+    const p = document.createElement('p');
+    p.className = 'muted center';
+    p.textContent = note;
+    box.appendChild(p);
+  }
+  $('#btn-again').textContent = mode === 'solo' ? 'Tekrar dene' : 'Yeni tur (Hazırım)';
+  show('results');
+}
+
+// ---------- Liderlik tablosu ----------
+let currentTab = 'solo';
+async function loadBoard(tab) {
+  currentTab = tab;
+  document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('active', t.dataset.mode === tab));
+  const body = $('#board-table tbody');
+  body.replaceChildren();
+  let rows = [];
+  try {
+    rows = await (await fetch('/api/leaderboard/' + tab)).json();
+  } catch {}
+  $('#board-empty').classList.toggle('hidden', rows.length > 0);
+  $('#board-table').classList.toggle('hidden', rows.length === 0);
+  rows.forEach((r, i) => {
+    const tr = document.createElement('tr');
+    const d = new Date(String(r.createdAt).includes('T') || String(r.createdAt).includes('Z') ? r.createdAt : r.createdAt.replace(' ', 'T') + 'Z');
+    const cells = [i + 1, r.username, r.dbk, r.correct, r.wrong, '% ' + fmt(Number(r.errorRate).toFixed(2)), d.toLocaleDateString('tr-TR')];
+    cells.forEach((c, j) => {
+      const td = document.createElement('td');
+      td.textContent = c;
+      if (j >= 2 && j <= 5) td.style.textAlign = 'right';
+      tr.appendChild(td);
+    });
+    body.appendChild(tr);
+  });
+}
+
+// ---------- Olaylar ----------
+document.querySelectorAll('.navbtn').forEach((b) =>
+  b.addEventListener('click', () => {
+    const go = b.dataset.go;
+    if (go === 'home' && mode === 'room' && roomCode) {
+      // oda içindeyken Ana Sayfa -> lobiye dön
+      return show(roomStatus === 'playing' || roomStatus === 'countdown' ? 'game' : 'lobby');
+    }
+    if (go === 'home') return show('home');
+    show(go);
+  })
+);
+$('#brand').addEventListener('click', () => {
+  if (mode === 'room' && roomCode) return;
+  show('home');
+});
+$('#btn-solo').addEventListener('click', startSolo);
+$('#btn-create').addEventListener('click', createRoom);
+$('#btn-join').addEventListener('click', () => joinRoom($('#code').value));
+$('#code').addEventListener('keydown', (e) => e.key === 'Enter' && joinRoom($('#code').value));
+$('#name').addEventListener('keydown', (e) => e.key === 'Enter' && ($('#code').value ? joinRoom($('#code').value) : null));
+$('#btn-ready').addEventListener('click', () => {
+  const me = roomPlayers.find((p) => p.id === myId);
+  wsSend({ t: 'ready', ready: !(me && me.ready) });
+});
+$('#btn-leave-lobby').addEventListener('click', () => leaveRoom());
+$('#btn-leave-results').addEventListener('click', () => (mode === 'room' ? leaveRoom() : show('home')));
+$('#btn-to-board').addEventListener('click', () => show('board'));
+$('#btn-copy').addEventListener('click', async () => {
+  const inp = $('#invite-link');
+  try { await navigator.clipboard.writeText(inp.value); } catch { inp.select(); document.execCommand('copy'); }
+  $('#btn-copy').textContent = 'Kopyalandı ✓';
+  setTimeout(() => ($('#btn-copy').textContent = 'Linki kopyala'), 1500);
+});
+$('#btn-again').addEventListener('click', () => {
+  if (mode === 'solo') return startSolo();
+  wsSend({ t: 'ready', ready: true });
+  show('lobby');
+});
+document.querySelectorAll('.tab').forEach((t) => t.addEventListener('click', () => loadBoard(t.dataset.mode)));
+
+// ---------- Açılış ----------
+$('#name').value = localStorage.getItem('hy-name') || '';
+const urlCode = new URLSearchParams(location.search).get('oda');
+if (urlCode) {
+  $('#code').value = urlCode.toUpperCase().slice(0, 5);
+  $('#btn-join').classList.add('primary');
+  $('#btn-create').classList.remove('primary');
+  $('#home-error').textContent = '';
+  $('#name').focus();
+}
+show('home');

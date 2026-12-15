@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HızlıYazma – Arkadaşlarla 10 Parmak Hız Yarışı</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="nav">
+  <div class="brand" id="brand">⚡ HızlıYazma</div>
+  <nav>
+    <button class="navbtn" data-go="home">Ana Sayfa</button>
+    <button class="navbtn" data-go="board">Liderlik Tablosu</button>
+  </nav>
+</header>
+
+<main>
+  <!-- ANA SAYFA -->
+  <section id="view-home" class="view">
+    <div class="card home-card">
+      <h1>10 Parmak Hız Yarışı</h1>
+      <p class="muted">Türkçe'de en sık kullanılan 200 kelime · 1 dakika · arkadaşlarınla aynı anda.</p>
+
+      <label class="lbl" for="name">Kullanıcı adın</label>
+      <input id="name" maxlength="16" autocomplete="off" placeholder="örn. Ebru">
+
+      <div class="actions">
+        <button id="btn-solo" class="btn">Tek başına oyna</button>
+        <button id="btn-create" class="btn primary">Oda kur</button>
+      </div>
+
+      <div class="divider"><span>veya odaya katıl</span></div>
+      <div class="joinrow">
+        <input id="code" maxlength="5" autocomplete="off" placeholder="ODA KODU">
+        <button id="btn-join" class="btn">Katıl</button>
+      </div>
+      <p id="home-error" class="error"></p>
+    </div>
+  </section>
+
+  <!-- LOBİ -->
+  <section id="view-lobby" class="view hidden">
+    <div class="card lobby-card">
+      <h2>Oda <span id="room-code" class="code"></span></h2>
+      <p class="muted">Davet linkini arkadaşlarına gönder. Herkes <b>Hazırım</b> deyince 3'ten geri sayım başlar.</p>
+      <div class="linkrow">
+        <input id="invite-link" readonly>
+        <button id="btn-copy" class="btn">Linki kopyala</button>
+      </div>
+      <ul id="lobby-players" class="players"></ul>
+      <div class="actions">
+        <button id="btn-ready" class="btn primary big">Hazırım</button>
+        <button id="btn-leave-lobby" class="btn">Odadan çık</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- OYUN -->
+  <section id="view-game" class="view hidden">
+    <div class="gamebar">
+      <div id="game-info" class="muted"></div>
+      <div id="timer" class="timer">1:00</div>
+    </div>
+    <div id="strips"></div>
+    <p id="game-hint" class="muted center"></p>
+    <div id="countdown" class="countdown hidden"></div>
+  </section>
+
+  <!-- SONUÇLAR -->
+  <section id="view-results" class="view hidden">
+    <h2 id="results-title" class="center">Sonuçlar</h2>
+    <div id="results"></div>
+    <div class="actions center-actions">
+      <button id="btn-again" class="btn primary big"></button>
+      <button id="btn-to-board" class="btn">Liderlik tablosu</button>
+      <button id="btn-leave-results" class="btn">Ana sayfa</button>
+    </div>
+  </section>
+
+  <!-- LİDERLİK TABLOSU -->
+  <section id="view-board" class="view hidden">
+    <div class="card board-card">
+      <h2>Liderlik Tablosu</h2>
+      <div class="tabs">
+        <button class="tab active" data-mode="solo">Tek başına</button>
+        <button class="tab" data-mode="room">Arkadaşlarla</button>
+      </div>
+      <p class="muted small">Her kullanıcının en yüksek DBK (dakika başına kelime) sonucu gösterilir.</p>
+      <table id="board-table">
+        <thead><tr><th>#</th><th>Kullanıcı</th><th>DBK</th><th>Doğru</th><th>Yanlış</th><th>Hata %</th><th>Tarih</th></tr></thead>
+        <tbody></tbody>
+      </table>
+      <p id="board-empty" class="muted center hidden">Henüz sonuç yok. İlk sen ol!</p>
+    </div>
+  </section>
+</main>
+
+<script src="app.js"></script>
+</body>
+</html>
