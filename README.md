@@ -1,4 +1,4 @@
-# HızlıYazma ⚡
+# VURUŞ_
 
 Arkadaşlarla aynı anda yarışılan Türkçe 10 parmak klavye hız testi
 ([m5bilisim](https://www.m5bilisim.com/tr/on-parmak/hiz-testi/) hız testinden esinlenilmiştir).

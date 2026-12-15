@@ -100,10 +100,12 @@ function buildKeyboard(counts, kind) {
         d.textContent = k.toLocaleUpperCase('tr');
         const n = counts[k] || 0;
         if (n > 0) {
-          const t = 0.25 + 0.75 * (n / max);
-          d.style.background = kind === 'wrong' ? `rgba(230, 30, 30, ${t})` : `rgba(60, 130, 210, ${t})`;
-          d.style.color = '#fff';
-          d.style.borderColor = 'transparent';
+          const t = 0.3 + 0.7 * (n / max);
+          const c = kind === 'wrong' ? '255, 42, 109' : '0, 240, 255';
+          d.style.background = `rgba(${c}, ${t})`;
+          d.style.color = '#07070a';
+          d.style.borderColor = `rgb(${c})`;
+          d.style.boxShadow = `0 0 ${Math.round(4 + 8 * (n / max))}px rgba(${c}, ${0.35 + 0.4 * (n / max)})`;
           d.title = n + ' kez';
         }
       }
@@ -164,13 +166,13 @@ function buildResultCard(res, isMe) {
 }
 
 // ---------- Kelime şeridi (strip) ----------
-const PLAYER_COLORS = ['#2f9bff', '#22c55e', '#a855f7', '#eab308', '#ec4899', '#14b8a6', '#f97316', '#84cc16'];
+const PLAYER_COLORS = ['#00f0ff', '#ff2a6d', '#9d4dff', '#39ff14', '#ff9a00', '#ff4df0', '#00ffa3', '#4d8dff'];
 
 function createStrip(player, words, isMe, spectator) {
   const el = document.createElement('div');
   el.className = 'strip' + (isMe ? ' me' : '') + (spectator ? ' spectator' : '');
   // Kendi şeridim temanın vurgu rengi, diğerleri kendi renklerinde
-  el.style.setProperty('--pc', isMe || player.id === undefined ? 'var(--accent)' : PLAYER_COLORS[player.id % PLAYER_COLORS.length]);
+  el.style.setProperty('--pc', isMe || player.id === undefined ? 'var(--yellow)' : PLAYER_COLORS[player.id % PLAYER_COLORS.length]);
   el.innerHTML =
     `<div class="strip-head"><span class="nm"></span><span class="st"><b class="dbk">0</b> DBK · <span class="g">0</span> doğru · <span class="r">0</span> yanlış</span></div>` +
     `<div class="bar"><i></i></div>` +
@@ -618,7 +620,7 @@ async function loadBoard(tab) {
   $('#board-table').classList.toggle('hidden', rows.length === 0);
   rows.forEach((r, i) => {
     const tr = document.createElement('tr');
-    const cells = [i + 1, r.username, r.dbk, r.correct, r.wrong, '% ' + fmt(Number(r.errorRate).toFixed(2)), r.games, r.avgDbk];
+    const cells = [String(i + 1).padStart(2, '0'), r.username, r.dbk, r.correct, r.wrong, '% ' + fmt(Number(r.errorRate).toFixed(2)), r.games, r.avgDbk];
     cells.forEach((c, j) => {
       const td = document.createElement('td');
       if (j === 1) {
@@ -749,12 +751,6 @@ $('#theme-toggle').addEventListener('click', () => {
   const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
   document.documentElement.dataset.theme = next;
   try { localStorage.setItem('hy-theme', next); } catch {}
-});
-// Kullanıcı elle seçmediyse sistem temasını izle
-matchMedia('(prefers-color-scheme: dark)').addEventListener('change', (e) => {
-  let saved = null;
-  try { saved = localStorage.getItem('hy-theme'); } catch {}
-  if (!saved) document.documentElement.dataset.theme = e.matches ? 'dark' : 'light';
 });
 
 // ---------- Açılış ----------

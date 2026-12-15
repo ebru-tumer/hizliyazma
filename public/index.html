@@ -4,14 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>HızlıYazma – Arkadaşlarla 10 Parmak Hız Yarışı</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect x='4' y='4' width='56' height='56' rx='14' fill='%23ff5b2e'/%3E%3Crect x='4' y='44' width='56' height='16' rx='8' fill='%23c93d14'/%3E%3Crect x='4' y='4' width='56' height='50' rx='14' fill='%23ff5b2e'/%3E%3Ctext x='32' y='40' font-family='Arial' font-weight='900' font-size='32' text-anchor='middle' fill='white'%3EH%3C/text%3E%3C/svg%3E">
+<title>VURUŞ – 10 Parmak Hız Arenası</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' fill='%2307070a'/%3E%3Crect x='3' y='3' width='58' height='58' fill='none' stroke='%23fcee09' stroke-width='3'/%3E%3Cpath d='M16 18l16 28 16-28' fill='none' stroke='%23fcee09' stroke-width='7' stroke-linecap='square'/%3E%3C/svg%3E">
 <script>
   // Tema, sayfa çizilmeden önce uygulanır (yanıp sönmeyi önler).
   (function () {
     var t = null;
     try { t = localStorage.getItem('hy-theme'); } catch (e) {}
-    if (t !== 'dark' && t !== 'light') t = window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+    if (t !== 'dark' && t !== 'light') t = 'dark'; // cyberpunk: varsayılan karanlık
     document.documentElement.dataset.theme = t;
   })();
 </script>
@@ -19,7 +19,7 @@
 </head>
 <body>
 <header class="nav">
-  <div class="brand" id="brand"><span class="logo-key">H</span><span class="wordmark">Hızlı<b>Yazma</b></span></div>
+  <div class="brand" id="brand"><span class="wordmark">VURUŞ<i class="cursor">_</i></span></div>
   <nav>
     <button class="navbtn" data-go="home">Ana Sayfa</button>
     <button class="navbtn" data-go="board">Liderlik</button>
@@ -31,9 +31,9 @@
   <!-- ANA SAYFA -->
   <section id="view-home" class="view">
     <div class="card home-card">
-      <div class="keyrow" aria-hidden="true"><i>H</i><i>I</i><i>Z</i><i>L</i><i>I</i></div>
-      <h1>10 Parmak <span class="hl">Hız Yarışı</span></h1>
-      <p class="muted">Türkçe'de en sık kullanılan 200 kelime · 1 dakika · arkadaşlarınla aynı anda.</p>
+      <p class="eyebrow">// 10 parmak arenası</p>
+      <h1>Arkadaşlarınla <span class="hl">aynı anda</span> yaz.</h1>
+      <p class="muted">200 kelime · 60 saniye · canlı yarış. Türkçe'nin en sık kullanılan kelimeleri, herkese aynı sırayla.</p>
 
       <label class="lbl" for="name">Kullanıcı adın</label>
       <input id="name" maxlength="16" autocomplete="off" placeholder="örn. Ebru">

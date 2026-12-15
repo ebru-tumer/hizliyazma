@@ -378,7 +378,7 @@ setInterval(() => {
 }, 30000);
 
 db.init()
-  .then(() => server.listen(PORT, () => console.log(`HizliYazma http://localhost:${PORT}`)))
+  .then(() => server.listen(PORT, () => console.log(`VURUŞ http://localhost:${PORT}`)))
   .catch((e) => {
     console.error('Veritabanı başlatılamadı:', e);
     process.exit(1);
