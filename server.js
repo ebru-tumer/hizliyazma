@@ -229,7 +229,13 @@ function removePlayer(room, p) {
   if (room.players.size === 0) {
     clearTimeout(room.timer);
     clearInterval(room.timer);
-    rooms.delete(room.code);
+    // F5 atan tek oyuncu geri dönebilsin diye boş odayı 90 sn bekletiyoruz
+    room.status = 'lobby';
+    room.words = [];
+    clearTimeout(room.emptyTimer);
+    room.emptyTimer = setTimeout(() => {
+      if (room.players.size === 0) rooms.delete(room.code);
+    }, 90000);
     return;
   }
   if (room.hostId === p.id) room.hostId = room.players.values().next().value.id;
@@ -315,6 +321,7 @@ wss.on('connection', (ws) => {
             if (!r) return send(ws, { t: 'error', msg: 'Oda bulunamadı. Kodu kontrol et.', fatal: true });
             if (r.players.size >= MAX_PLAYERS) return send(ws, { t: 'error', msg: 'Oda dolu.', fatal: true });
           }
+          clearTimeout(r.emptyTimer);
           addPlayer(r, ws, name);
         })
         .catch((e) => {

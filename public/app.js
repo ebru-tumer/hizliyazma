@@ -20,6 +20,11 @@ function show(v) {
   views.forEach((n) => $('#view-' + n).classList.toggle('hidden', n !== v));
   document.querySelectorAll('.navbtn').forEach((b) => b.classList.toggle('active', b.dataset.go === v));
   window.scrollTo(0, 0);
+  // F5 sonrası aynı sayfada kalmak için liderlik ekranını adres çubuğuna yaz
+  try {
+    if (v === 'board') history.replaceState(null, '', location.pathname + location.search + '#liderlik');
+    else if (location.hash) history.replaceState(null, '', location.pathname + location.search);
+  } catch {}
   if (v === 'board') loadBoard(currentTab);
 }
 
@@ -424,6 +429,7 @@ function leaveRoom(silent) {
   roomCode = null;
   mode = null;
   resetGameView();
+  try { sessionStorage.removeItem('hy-room'); } catch {}
   history.replaceState(null, '', location.pathname);
   show('home');
 }
@@ -499,6 +505,7 @@ function handleMsg(m) {
       $('#room-code').textContent = m.code;
       $('#invite-link').value = `${location.origin}/?oda=${m.code}`;
       history.replaceState(null, '', '?oda=' + m.code);
+      try { sessionStorage.setItem('hy-room', m.code); } catch {}
       show('lobby');
       break;
     case 'room':
@@ -763,4 +770,14 @@ if (urlCode) {
   $('#home-error').textContent = '';
   $('#name').focus();
 }
-show('home');
+// F5 sonrası: aynı odaya otomatik geri dön, ya da liderlik ekranında kal
+let savedRoom = null;
+try { savedRoom = sessionStorage.getItem('hy-room'); } catch {}
+if (urlCode && savedRoom && savedRoom === urlCode.toUpperCase() && $('#name').value) {
+  show('home');
+  joinRoom(savedRoom);
+} else if (location.hash === '#liderlik') {
+  show('board');
+} else {
+  show('home');
+}
