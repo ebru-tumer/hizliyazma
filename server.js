@@ -29,6 +29,19 @@ app.get('/api/leaderboard/:mode', async (req, res) => {
   }
 });
 
+app.get('/api/history/:mode/:name', async (req, res) => {
+  const mode = req.params.mode;
+  if (mode !== 'solo' && mode !== 'room') return res.status(400).json({ error: 'mode' });
+  const name = cleanName(req.params.name);
+  if (!name) return res.status(400).json({ error: 'name' });
+  try {
+    res.json(await db.history(mode, name));
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ error: 'db' });
+  }
+});
+
 app.post('/api/solo', async (req, res) => {
   const { name, words, typed, wrongChars } = req.body || {};
   const username = cleanName(name);

@@ -97,7 +97,17 @@ table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 15p
 th { background: #f1f1f1; text-align: left; padding: 8px; }
 td { padding: 8px; border-bottom: 1px solid #eee; }
 tr:nth-child(1) td { font-weight: 700; background: #fff8d6; }
-td.num, th:nth-child(n+3) { text-align: right; }
+th:nth-child(n+3) { text-align: right; }
+#history-table th:first-child { text-align: left; }
+#history-table th:nth-child(n+2) { text-align: right; }
+#history-table tbody tr:nth-child(1) td { font-weight: 400; background: none; }
+#history-table tbody tr.best td { font-weight: 700; background: #fff8d6; }
+.userlink { background: none; border: 0; padding: 0; font: inherit; font-weight: 600; color: var(--blue); cursor: pointer; text-decoration: underline; }
+.userlink:hover { color: #2c5a8c; }
+.modal { position: fixed; inset: 0; background: rgba(0,0,0,.5); display: flex; align-items: center; justify-content: center; z-index: 20; padding: 14px; }
+.modal-box { background: #fff; width: 100%; max-width: 560px; max-height: 85vh; display: flex; flex-direction: column; padding: 22px 26px; position: relative; box-shadow: 0 4px 20px rgba(0,0,0,.4); }
+.modal-x { position: absolute; top: 10px; right: 12px; border: 0; background: none; font-size: 18px; cursor: pointer; color: #666; }
+.modal-scroll { overflow: auto; margin-top: 6px; }
 
 @media (max-width: 700px) {
   .key { width: 24px; height: 30px; font-size: 12px; } .key.w15 { width: 36px; } .key.w2 { width: 44px; } .key.w3 { width: 50px; } .key.space { width: 120px; }

@@ -575,17 +575,66 @@ async function loadBoard(tab) {
   $('#board-table').classList.toggle('hidden', rows.length === 0);
   rows.forEach((r, i) => {
     const tr = document.createElement('tr');
-    const d = new Date(String(r.createdAt).includes('T') || String(r.createdAt).includes('Z') ? r.createdAt : r.createdAt.replace(' ', 'T') + 'Z');
-    const cells = [i + 1, r.username, r.dbk, r.correct, r.wrong, '% ' + fmt(Number(r.errorRate).toFixed(2)), d.toLocaleDateString('tr-TR')];
+    const cells = [i + 1, r.username, r.dbk, r.correct, r.wrong, '% ' + fmt(Number(r.errorRate).toFixed(2)), r.games, r.avgDbk];
     cells.forEach((c, j) => {
       const td = document.createElement('td');
-      td.textContent = c;
-      if (j >= 2 && j <= 5) td.style.textAlign = 'right';
+      if (j === 1) {
+        const b = document.createElement('button');
+        b.className = 'userlink';
+        b.textContent = c;
+        b.title = 'Geçmişi göster';
+        b.addEventListener('click', () => openHistory(tab, r.username));
+        td.appendChild(b);
+      } else {
+        td.textContent = c;
+      }
+      if (j >= 2) td.style.textAlign = 'right';
       tr.appendChild(td);
     });
     body.appendChild(tr);
   });
 }
+
+// ---------- Oyuncu geçmişi ----------
+async function openHistory(tab, name) {
+  const modal = $('#history-modal');
+  $('#history-title').textContent = name;
+  $('#history-summary').textContent = 'Yükleniyor...';
+  const body = $('#history-table tbody');
+  body.replaceChildren();
+  modal.classList.remove('hidden');
+  let h;
+  try {
+    h = await (await fetch(`/api/history/${tab}/${encodeURIComponent(name)}`)).json();
+  } catch {
+    $('#history-summary').textContent = 'Geçmiş yüklenemedi.';
+    return;
+  }
+  $('#history-title').textContent = name + ' · ' + (tab === 'solo' ? 'Tek başına' : 'Arkadaşlarla');
+  $('#history-summary').textContent = `${h.games} oyun · en iyi ${h.best} DBK · ortalama ${h.avgDbk} DBK` + (h.games > h.rows.length ? ` · son ${h.rows.length} oyun gösteriliyor` : '');
+  let bestMarked = false;
+  h.rows.forEach((r) => {
+    const tr = document.createElement('tr');
+    if (!bestMarked && r.dbk === h.best) {
+      tr.className = 'best';
+      bestMarked = true;
+    }
+    const cells = [new Date(r.createdAt).toLocaleString('tr-TR', { dateStyle: 'short', timeStyle: 'short' }), r.dbk, r.correct, r.wrong, '% ' + fmt(Number(r.errorRate).toFixed(2))];
+    cells.forEach((c, j) => {
+      const td = document.createElement('td');
+      td.textContent = c;
+      if (j > 0) td.style.textAlign = 'right';
+      tr.appendChild(td);
+    });
+    body.appendChild(tr);
+  });
+}
+function closeHistory() {
+  $('#history-modal').classList.add('hidden');
+}
+$('#history-close').addEventListener('click', closeHistory);
+$('#history-modal').addEventListener('click', (e) => e.target.id === 'history-modal' && closeHistory());
+document.addEventListener('keydown', (e) => e.key === 'Escape' && closeHistory());
 
 // ---------- Olaylar ----------
 document.querySelectorAll('.navbtn').forEach((b) =>

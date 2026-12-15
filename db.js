@@ -75,19 +75,45 @@ async function init() {
   console.log('Veritabanı:', impl.kind);
 }
 
-// Her kullanıcının en iyi sonucu (büyük/küçük harf fark etmez).
-async function leaderboard(mode, limit = 50) {
-  const rows = await impl.top(mode, 1000);
-  const seen = new Set();
-  const out = [];
-  for (const r of rows) {
-    const k = r.username.toLocaleLowerCase('tr');
-    if (seen.has(k)) continue;
-    seen.add(k);
-    out.push(r);
-    if (out.length >= limit) break;
-  }
-  return out;
+const MAX_ROWS = 5000;
+const keyOf = (name) => name.toLocaleLowerCase('tr');
+// sqlite "2026-12-15 17:46:50" (UTC) ve pg Date değerlerini ISO metne çevirir
+function iso(v) {
+  if (v instanceof Date) return v.toISOString();
+  const s = String(v);
+  return s.includes('T') ? s : s.replace(' ', 'T') + 'Z';
 }
 
-module.exports = { init, leaderboard, insert: (r) => impl.insert(r) };
+// Her kullanıcının en iyi sonucu + oyun sayısı + ortalama DBK (büyük/küçük harf fark etmez).
+async function leaderboard(mode, limit = 50) {
+  const rows = await impl.top(mode, MAX_ROWS); // en iyiden başlayarak
+  const byUser = new Map();
+  for (const r of rows) {
+    const k = keyOf(r.username);
+    let u = byUser.get(k);
+    if (!u) {
+      u = { ...r, createdAt: iso(r.createdAt), games: 0, sum: 0 };
+      byUser.set(k, u);
+    }
+    u.games++;
+    u.sum += r.dbk;
+  }
+  return [...byUser.values()].slice(0, limit).map(({ sum, ...u }) => ({ ...u, avgDbk: Math.round(sum / u.games) }));
+}
+
+// Bir kullanıcının tüm oyunları (yeniden eskiye).
+async function history(mode, username, limit = 100) {
+  const k = keyOf(username);
+  const rows = (await impl.top(mode, MAX_ROWS)).filter((r) => keyOf(r.username) === k);
+  rows.sort((a, b) => iso(b.createdAt).localeCompare(iso(a.createdAt)));
+  const games = rows.length;
+  return {
+    username: rows[0] ? rows[0].username : username,
+    games,
+    best: games ? Math.max(...rows.map((r) => r.dbk)) : 0,
+    avgDbk: games ? Math.round(rows.reduce((s, r) => s + r.dbk, 0) / games) : 0,
+    rows: rows.slice(0, limit).map((r) => ({ ...r, createdAt: iso(r.createdAt) })),
+  };
+}
+
+module.exports = { init, leaderboard, history, insert: (r) => impl.insert(r) };

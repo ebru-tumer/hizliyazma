@@ -86,15 +86,29 @@
         <button class="tab active" data-mode="solo">Tek başına</button>
         <button class="tab" data-mode="room">Arkadaşlarla</button>
       </div>
-      <p class="muted small">Her kullanıcının en yüksek DBK (dakika başına kelime) sonucu gösterilir.</p>
+      <p class="muted small">Her kullanıcının en yüksek DBK (dakika başına kelime) sonucu gösterilir. Tüm oyunların kaydedilir; geçmişini görmek için kullanıcı adına tıkla.</p>
       <table id="board-table">
-        <thead><tr><th>#</th><th>Kullanıcı</th><th>DBK</th><th>Doğru</th><th>Yanlış</th><th>Hata %</th><th>Tarih</th></tr></thead>
+        <thead><tr><th>#</th><th>Kullanıcı</th><th>En iyi DBK</th><th>Doğru</th><th>Yanlış</th><th>Hata %</th><th>Oyun</th><th>Ort. DBK</th></tr></thead>
         <tbody></tbody>
       </table>
       <p id="board-empty" class="muted center hidden">Henüz sonuç yok. İlk sen ol!</p>
     </div>
   </section>
 </main>
+
+<div id="history-modal" class="modal hidden">
+  <div class="modal-box">
+    <button id="history-close" class="modal-x" aria-label="Kapat">✕</button>
+    <h2 id="history-title"></h2>
+    <p id="history-summary" class="muted"></p>
+    <div class="modal-scroll">
+      <table id="history-table">
+        <thead><tr><th>Tarih</th><th>DBK</th><th>Doğru</th><th>Yanlış</th><th>Hata %</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </div>
+</div>
 
 <script src="app.js"></script>
 </body>
