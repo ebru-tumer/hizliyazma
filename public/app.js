@@ -164,11 +164,16 @@ function buildResultCard(res, isMe) {
 }
 
 // ---------- Kelime şeridi (strip) ----------
+const PLAYER_COLORS = ['#2f9bff', '#22c55e', '#a855f7', '#eab308', '#ec4899', '#14b8a6', '#f97316', '#84cc16'];
+
 function createStrip(player, words, isMe, spectator) {
   const el = document.createElement('div');
   el.className = 'strip' + (isMe ? ' me' : '') + (spectator ? ' spectator' : '');
+  // Kendi şeridim temanın vurgu rengi, diğerleri kendi renklerinde
+  el.style.setProperty('--pc', isMe || player.id === undefined ? 'var(--accent)' : PLAYER_COLORS[player.id % PLAYER_COLORS.length]);
   el.innerHTML =
     `<div class="strip-head"><span class="nm"></span><span class="st"><b class="dbk">0</b> DBK · <span class="g">0</span> doğru · <span class="r">0</span> yanlış</span></div>` +
+    `<div class="bar"><i></i></div>` +
     `<div class="words"><div class="words-inner"></div></div>`;
   $('.nm', el).textContent = player.name + (isMe ? ' (sen)' : '');
   const inner = $('.words-inner', el);
@@ -192,7 +197,7 @@ function createStrip(player, words, isMe, spectator) {
     typedEl.className = 'typed';
   }
   el.appendChild(typedEl);
-  const strip = { el, inner, spans, typedEl, scrollRow: 0 };
+  const strip = { el, inner, spans, typedEl, bar: $('.bar i', el), scrollRow: 0 };
   setStripState(strip, '', '', false);
   return strip;
 }
@@ -203,6 +208,7 @@ function setStripState(strip, status, cur, bad) {
     const c = i < status.length ? (status[i] === '1' ? 'ok' : 'no') : i === status.length ? 'cur' + (bad ? ' bad' : '') : '';
     if (spans[i].className !== c) spans[i].className = c;
   }
+  strip.bar.style.width = (status.length / spans.length) * 100 + '%';
   const curSpan = spans[status.length];
   if (curSpan) {
     const off = curSpan.offsetTop - spans[0].offsetTop;
@@ -736,6 +742,19 @@ $('#rec-use').addEventListener('click', () => {
   $('#rec-input').value = '';
   msg.className = 'small ok';
   msg.textContent = 'Kod kullanıldı. Artık o kodun adlarıyla oynayabilirsin.';
+});
+
+// ---------- Tema (açık / koyu) ----------
+$('#theme-toggle').addEventListener('click', () => {
+  const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+  document.documentElement.dataset.theme = next;
+  try { localStorage.setItem('hy-theme', next); } catch {}
+});
+// Kullanıcı elle seçmediyse sistem temasını izle
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', (e) => {
+  let saved = null;
+  try { saved = localStorage.getItem('hy-theme'); } catch {}
+  if (!saved) document.documentElement.dataset.theme = e.matches ? 'dark' : 'light';
 });
 
 // ---------- Açılış ----------
