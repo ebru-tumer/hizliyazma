@@ -3,6 +3,7 @@ const path = require('path');
 const express = require('express');
 const { WebSocketServer } = require('ws');
 const { WORDS } = require('./words');
+const { SENTENCES } = require('./sentences');
 const { score, validWordList, cleanName } = require('./scoring');
 const db = require('./db');
 
@@ -11,6 +12,8 @@ const DURATION = 60; // saniye
 const COUNTDOWN = 3;
 const FINISH_GRACE_MS = 5000;
 const MAX_PLAYERS = 30;
+const SENT_DURATION = 90; // cümle yarışında azami süre (sn)
+const MAX_CPS = 25; // saniyede en fazla bu kadar karakter (daha hızlısı geçersiz)
 const MAX_DBK = 300; // olanaksız sonuçları leaderboard'a alma
 
 const app = express();
@@ -137,7 +140,59 @@ function publicPlayers(room) {
 }
 
 function sendRoom(room) {
-  broadcast(room, { t: 'room', status: room.status, players: publicPlayers(room), hostId: room.hostId });
+  broadcast(room, { t: 'room', status: room.status, gameMode: room.gameMode, players: publicPlayers(room), hostId: room.hostId });
+}
+
+// ---------- Cümle yarışı ----------
+function lastSentence(room, s) {
+  room.recentSentences = [...(room.recentSentences || []), s].slice(-20);
+}
+function pickSentence(room) {
+  const recent = new Set(room.recentSentences || []);
+  const pool = SENTENCES.filter((s) => !recent.has(s));
+  const s = (pool.length ? pool : SENTENCES)[Math.floor(Math.random() * (pool.length || SENTENCES.length))];
+  lastSentence(room, s);
+  return s;
+}
+function commonPrefix(a, b) {
+  const n = Math.min(a.length, b.length);
+  let i = 0;
+  while (i < n && a[i] === b[i]) i++;
+  return i;
+}
+function sentenceProgress(room) {
+  const out = {};
+  for (const q of room.players.values()) if (q.inRound) out[q.id] = q.pos || 0;
+  return out;
+}
+function finishSentenceRound(room, winner) {
+  if (room.status !== 'playing') return;
+  clearTimeout(room.timer);
+  room.status = 'results';
+  const len = room.sentence.length;
+  const now = Date.now();
+  const list = [...room.players.values()].filter((p) => p.inRound);
+  if (winner) {
+    const key = winner.baseName.toLocaleLowerCase('tr');
+    room.scores.set(key, (room.scores.get(key) || 0) + 1);
+  }
+  list.sort((a, b) => (a === winner ? -1 : b === winner ? 1 : (b.pos || 0) - (a.pos || 0) || a.id - b.id));
+  const results = list.map((p, i) => {
+    const timeMs = p === winner ? now - room.startedAt : null;
+    return {
+      id: p.id,
+      name: p.name,
+      rank: i + 1,
+      pos: p.pos || 0,
+      total: len,
+      errs: p.errs || 0,
+      timeMs,
+      dbk: timeMs ? Math.round(len / 5 / (timeMs / 60000)) : null,
+      wins: room.scores.get(p.baseName.toLocaleLowerCase('tr')) || 0,
+    };
+  });
+  broadcast(room, { t: 'sresults', sentence: room.sentence, winnerId: winner ? winner.id : null, results });
+  sendRoom(room);
 }
 
 function liveStats(words, status) {
@@ -159,16 +214,20 @@ function checkStart(room) {
 
 function startCountdown(room) {
   room.status = 'countdown';
-  room.words = shuffle(WORDS);
+  const sentenceMode = room.gameMode === 'sentence';
+  if (sentenceMode) room.sentence = pickSentence(room);
+  else room.words = shuffle(WORDS);
   for (const p of room.players.values()) {
     p.inRound = true;
     p.finished = false;
     p.result = null;
     p.progress = { status: '', cur: '' };
+    p.pos = 0;
+    p.errs = 0;
   }
   sendRoom(room);
   let n = COUNTDOWN;
-  broadcast(room, { t: 'countdown', n, words: room.words });
+  broadcast(room, sentenceMode ? { t: 'countdown', n, sentence: room.sentence } : { t: 'countdown', n, words: room.words });
   room.timer = setInterval(() => {
     n--;
     if (n > 0) return broadcast(room, { t: 'countdown', n });
@@ -178,6 +237,16 @@ function startCountdown(room) {
 }
 
 function startPlaying(room) {
+  if (room.gameMode === 'sentence') {
+    room.status = 'playing';
+    room.startedAt = Date.now();
+    room.endsAt = room.startedAt + SENT_DURATION * 1000;
+    for (const p of room.players.values()) p.ready = false;
+    sendRoom(room);
+    broadcast(room, { t: 'start', duration: SENT_DURATION });
+    room.timer = setTimeout(() => finishSentenceRound(room, null), SENT_DURATION * 1000);
+    return;
+  }
   room.status = 'playing';
   room.endsAt = Date.now() + DURATION * 1000;
   for (const p of room.players.values()) p.ready = false;
@@ -273,7 +342,15 @@ function addPlayer(room, ws, name) {
   send(ws, { t: 'joined', code: room.code, you: p.id });
   const midGame = ['countdown', 'playing', 'finishing'].includes(room.status);
   sendRoom(room);
-  if (midGame) {
+  if (midGame && room.gameMode === 'sentence') {
+    send(ws, {
+      t: 'spectate',
+      sentence: room.sentence,
+      remaining: room.status === 'countdown' ? SENT_DURATION : Math.max(0, Math.round((room.endsAt - Date.now()) / 1000)),
+      positions: sentenceProgress(room),
+      players: publicPlayers(room),
+    });
+  } else if (midGame) {
     const progress = {};
     for (const q of room.players.values()) {
       if (q.inRound) progress[q.id] = { ...q.progress, ...liveStats(room.words, q.progress.status) };
@@ -314,7 +391,7 @@ wss.on('connection', (ws) => {
           if (ws.player || ws.readyState !== 1) return;
           let r;
           if (m.t === 'create') {
-            r = { code: newCode(), status: 'lobby', players: new Map(), hostId: null, words: [], timer: null, endsAt: 0 };
+            r = { code: newCode(), status: 'lobby', gameMode: 'words', scores: new Map(), players: new Map(), hostId: null, words: [], timer: null, endsAt: 0 };
             rooms.set(r.code, r);
           } else {
             r = rooms.get(String(m.code || '').toUpperCase().trim());
@@ -348,6 +425,26 @@ wss.on('connection', (ws) => {
       p.ready = !!m.ready;
       sendRoom(room);
       checkStart(room);
+    } else if (m.t === 'setmode') {
+      if (room.status !== 'lobby' || p.id !== room.hostId) return;
+      if (m.mode !== 'words' && m.mode !== 'sentence') return;
+      for (const q of room.players.values()) q.ready = false;
+      room.gameMode = m.mode;
+      sendRoom(room);
+    } else if (m.t === 'sprog') {
+      if (room.gameMode !== 'sentence' || room.status !== 'playing' || !p.inRound || p.finished) return;
+      if (typeof m.typed !== 'string') return;
+      const typed = m.typed.slice(0, room.sentence.length + 10);
+      p.pos = commonPrefix(typed, room.sentence);
+      p.errs = Math.max(0, Math.min(999, parseInt(m.errs, 10) || 0));
+      const len = room.sentence.length;
+      if (typed === room.sentence) {
+        // insan üstü hızları geçersiz say
+        if ((Date.now() - room.startedAt) / 1000 < len / MAX_CPS) return;
+        p.finished = true;
+        return finishSentenceRound(room, p);
+      }
+      broadcast(room, { t: 'sprog', id: p.id, pos: p.pos }, p.id);
     } else if (m.t === 'progress') {
       if (room.status !== 'playing' || !p.inRound) return;
       const status = typeof m.status === 'string' && /^[01]*$/.test(m.status) ? m.status.slice(0, room.words.length) : null;

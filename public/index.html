@@ -76,6 +76,12 @@
         <input id="invite-link" readonly>
         <button id="btn-copy" class="btn">Linki kopyala</button>
       </div>
+      <label class="lbl">Oyun modu</label>
+      <div class="modepick" id="modepick">
+        <button class="modebtn" data-gm="words"><b>Kelime yarışı</b><span>1 dakika · en çok kelime</span></button>
+        <button class="modebtn" data-gm="sentence"><b>Cümle yarışı</b><span>Cümleyi ilk bitiren kazanır</span></button>
+      </div>
+      <p id="mode-note" class="muted small"></p>
       <ul id="lobby-players" class="players"></ul>
       <div class="actions">
         <button id="btn-ready" class="btn primary big">Hazırım</button>
@@ -89,6 +95,13 @@
     <div class="gamebar">
       <div id="game-info" class="muted"></div>
       <div id="timer" class="timer">1:00</div>
+    </div>
+    <div id="sentence-wrap" class="hidden">
+      <div class="sentence-card">
+        <div id="sentence" class="sentence"></div>
+        <input id="sentence-input" class="sentence-input" autocomplete="off" spellcheck="false" autocapitalize="off" disabled placeholder="Cümleyi buraya yaz...">
+      </div>
+      <div id="slanes"></div>
     </div>
     <div id="strips"></div>
     <p id="game-hint" class="muted center"></p>

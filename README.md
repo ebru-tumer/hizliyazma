@@ -6,7 +6,8 @@ Arkadaşlarla aynı anda yarışılan Türkçe 10 parmak klavye hız testi
 - Türkçe'de sık kullanılan **200 kelime**, **1 dakika**
 - **Oda kur**, linki gönder; herkes kullanıcı adıyla girer, aynı kelimeler gelir
 - Herkes "Hazırım" deyince **3-2-1** geri sayım, herkesin dakikası aynı anda başlar
-- Oyun sırasında herkes birbirinin kelimelerini ve yazdıklarını canlı görür
+- Oyun sırasında herkes birbirinin ilerlemesini (doğru/yanlış sayısı) canlı görür
+- **Cümle yarışı** modu: odada kurucu modu seçer; herkese aynı anlamlı Türkçe cümle gelir, noktalama ve büyük/küçük harf dahil harfi harfine yazılır, **ilk bitiren kazanır**; yazarken herkesin cümlenin neresinde olduğu renkli işaretçilerle görünür
 - Bitişte her oyuncunun sonuç kartı (DBK, doğru/yanlış, hata oranı, klavye ısı haritası)
 - İki liderlik tablosu: **Tek başına** ve **Arkadaşlarla**
 

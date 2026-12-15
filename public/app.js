@@ -13,6 +13,8 @@ let mode = null; // 'solo' | 'room'
 let game = null; // aktif oyun
 const strips = new Map(); // oyuncu id -> strip
 let lastResults = null;
+let roomGameMode = 'words'; // 'words' | 'sentence'
+let sent = null; // aktif cümle yarışı
 
 // ---------- Görünümler ----------
 const views = ['home', 'lobby', 'game', 'results', 'board'];
@@ -355,6 +357,15 @@ class Game {
 function resetGameView(info) {
   if (game) game.destroy();
   game = null;
+  if (sent) clearInterval(sent.tick);
+  sent = null;
+  $('#sentence-wrap').classList.add('hidden');
+  $('#strips').classList.remove('hidden');
+  $('#sentence').replaceChildren();
+  $('#slanes').replaceChildren();
+  const si = $('#sentence-input');
+  si.value = '';
+  si.disabled = true;
   strips.clear();
   $('#strips').replaceChildren();
   $('#timer').textContent = '1:00';
@@ -468,6 +479,171 @@ function renderLobby() {
   });
   const me = roomPlayers.find((p) => p.id === myId);
   $('#btn-ready').textContent = me && me.ready ? 'Hazır değilim' : 'Hazırım';
+  const isHost = !!(me && me.host);
+  document.querySelectorAll('.modebtn').forEach((b) => {
+    b.classList.toggle('active', b.dataset.gm === roomGameMode);
+    b.disabled = !isHost;
+  });
+  $('#mode-note').textContent =
+    (roomGameMode === 'sentence'
+      ? 'Herkese aynı Türkçe cümle gelir. Büyük/küçük harf ve noktalamayı da doğru yazmalısın. İlk bitiren kazanır; yazarken herkesin cümlenin neresinde olduğunu görürsün.'
+      : 'Herkese aynı kelimeler gelir, 1 dakika boyunca en çok kelimeyi doğru yazan kazanır.') +
+    (isHost ? '' : ' Modu oda kurucusu seçer.');
+}
+
+// ---------- Cümle yarışı ----------
+const playerColor = (id) => (id === myId ? 'var(--yellow)' : PLAYER_COLORS[id % PLAYER_COLORS.length]);
+const commonPrefix = (a, b) => {
+  const n = Math.min(a.length, b.length);
+  let i = 0;
+  while (i < n && a[i] === b[i]) i++;
+  return i;
+};
+
+function buildSentenceGame(text, spectator, players) {
+  resetGameView('Cümle yarışı · Oda ' + roomCode);
+  $('#strips').classList.add('hidden');
+  $('#sentence-wrap').classList.remove('hidden');
+  $('#timer').textContent = '1:30';
+  sent = { text, typed: '', errs: 0, wasOk: true, pos: new Map(), names: new Map(), lanes: new Map(), running: false, done: false, spectator, tick: null };
+  (players || roomPlayers)
+    .filter((p) => p.inRound)
+    .sort((a, b) => (a.id === myId ? -1 : b.id === myId ? 1 : a.id - b.id))
+    .forEach((p) => {
+      sent.pos.set(p.id, 0);
+      sent.names.set(p.id, p.id === myId ? 'sen' : p.name);
+      const el = document.createElement('div');
+      el.className = 'lane' + (p.id === myId ? ' me' : '');
+      el.style.setProperty('--pc', playerColor(p.id));
+      el.innerHTML = '<span class="nm"></span><div class="bar"><i></i></div><span class="pct">0%</span>';
+      $('.nm', el).textContent = p.id === myId ? p.name + ' (sen)' : p.name;
+      $('#slanes').appendChild(el);
+      sent.lanes.set(p.id, { el, fill: $('.bar i', el), pct: $('.pct', el) });
+    });
+  const input = $('#sentence-input');
+  input.maxLength = text.length + 5;
+  input.placeholder = spectator ? 'İzleyici olarak katıldın' : 'Cümleyi buraya yaz...';
+  input.value = '';
+  input.disabled = true;
+  renderSentence();
+  show('game');
+}
+
+function renderSentence() {
+  if (!sent) return;
+  const { text, typed } = sent;
+  const ok = commonPrefix(typed, text);
+  const marks = new Map();
+  for (const [id, pos] of sent.pos) {
+    if (id === myId) continue;
+    if (!marks.has(pos)) marks.set(pos, []);
+    marks.get(pos).push(id);
+  }
+  const box = $('#sentence');
+  box.replaceChildren();
+  for (let i = 0; i <= text.length; i++) {
+    (marks.get(i) || []).forEach((id, k) => {
+      const mk = document.createElement('i');
+      mk.className = 'mk';
+      mk.style.setProperty('--pc', playerColor(id));
+      mk.style.setProperty('--k', k);
+      const b = document.createElement('b');
+      b.textContent = sent.names.get(id) || '?';
+      mk.appendChild(b);
+      box.appendChild(mk);
+    });
+    if (i === text.length) break;
+    const c = document.createElement('span');
+    c.textContent = text[i];
+    if (i < ok) c.className = 'ok';
+    else if (i < typed.length) c.className = 'no';
+    else if (i === typed.length) c.className = 'cur' + (typed.length > ok ? ' bad' : '');
+    box.appendChild(c);
+  }
+  for (const [id, pos] of sent.pos) {
+    const l = sent.lanes.get(id);
+    if (!l) continue;
+    const pct = Math.round((pos / text.length) * 100);
+    l.fill.style.width = pct + '%';
+    l.pct.textContent = pct + '%';
+  }
+}
+
+function sentenceStart(duration) {
+  if (!sent) return;
+  sent.running = true;
+  const end = performance.now() + duration * 1000;
+  clearInterval(sent.tick);
+  sent.tick = setInterval(() => {
+    const s = Math.max(0, Math.ceil((end - performance.now()) / 1000));
+    $('#timer').textContent = Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+    $('#timer').classList.toggle('low', s <= 10);
+    if (s <= 0) clearInterval(sent.tick);
+  }, 200);
+  if (!sent.spectator) {
+    const input = $('#sentence-input');
+    input.disabled = false;
+    input.value = '';
+    input.focus();
+  }
+}
+
+function onSentenceInput() {
+  if (!sent || !sent.running || sent.done || sent.spectator) {
+    $('#sentence-input').value = '';
+    return;
+  }
+  const v = $('#sentence-input').value;
+  const good = sent.text.startsWith(v);
+  if (!good && sent.wasOk && v.length > sent.typed.length) sent.errs++;
+  sent.wasOk = good;
+  sent.typed = v;
+  sent.pos.set(myId, commonPrefix(v, sent.text));
+  renderSentence();
+  wsSend({ t: 'sprog', typed: v, errs: sent.errs });
+  if (v === sent.text) {
+    sent.done = true;
+    $('#sentence-input').disabled = true;
+    $('#game-hint').textContent = 'Bitirdin! Sonuç hesaplanıyor...';
+  }
+}
+['paste', 'cut', 'copy', 'drop'].forEach((ev) => $('#sentence-input').addEventListener(ev, (e) => e.preventDefault()));
+$('#sentence-input').addEventListener('input', onSentenceInput);
+
+function showSentenceResults(m) {
+  const box = $('#results');
+  box.replaceChildren();
+  $('#results-title').textContent = 'Cümle yarışı · Oda ' + roomCode;
+  const win = m.results.find((r) => r.id === m.winnerId);
+  const note = document.createElement('p');
+  note.className = win ? 'savenote center' : 'savenote warn center';
+  note.textContent = win
+    ? `Kazanan: ${win.name} · ${fmt((win.timeMs / 1000).toFixed(1))} sn · ${win.dbk} DBK`
+    : 'Süre doldu, cümleyi kimse bitiremedi.';
+  box.appendChild(note);
+  const quote = document.createElement('div');
+  quote.className = 'sentence-quote';
+  quote.textContent = m.sentence;
+  box.appendChild(quote);
+  const table = document.createElement('table');
+  table.innerHTML = '<thead><tr><th>#</th><th>Oyuncu</th><th>Sonuç</th><th>Hata</th><th>Galibiyet</th></tr></thead>';
+  const tb = document.createElement('tbody');
+  m.results.forEach((r) => {
+    const tr = document.createElement('tr');
+    if (r.id === myId) tr.className = 'meRow';
+    const res = r.timeMs ? fmt((r.timeMs / 1000).toFixed(1)) + ' sn' : '% ' + Math.round((r.pos / r.total) * 100);
+    [String(r.rank).padStart(2, '0'), r.name + (r.id === myId ? ' (sen)' : ''), res, r.errs, r.wins].forEach((c, j) => {
+      const td = document.createElement('td');
+      td.textContent = c;
+      if (j >= 2) td.style.textAlign = 'right';
+      tr.appendChild(td);
+    });
+    tb.appendChild(tr);
+  });
+  table.appendChild(tb);
+  box.appendChild(table);
+  $('#btn-again').textContent = 'Yeni tur (Hazırım)';
+  show('results');
 }
 
 function buildRoomGame(words, spectator) {
@@ -511,6 +687,7 @@ function handleMsg(m) {
     case 'room':
       roomPlayers = m.players;
       roomStatus = m.status;
+      roomGameMode = m.gameMode || 'words';
       renderLobby();
       break;
     case 'error':
@@ -523,13 +700,19 @@ function handleMsg(m) {
       break;
     case 'countdown':
       if (m.words) buildRoomGame(m.words, false);
+      if (m.sentence) buildSentenceGame(m.sentence, false);
       if (game && game.input && !game.input.disabled) game.input.blur();
       $('#countdown').textContent = m.n;
       $('#countdown').classList.remove('hidden');
-      $('#game-hint').textContent = 'Hazır ol! Aynı kelimeler herkese gelecek.';
+      $('#game-hint').textContent = sent ? 'Hazır ol! Herkese aynı cümle gelecek.' : 'Hazır ol! Aynı kelimeler herkese gelecek.';
       break;
     case 'start':
       $('#countdown').classList.add('hidden');
+      if (sent) {
+        $('#game-hint').textContent = 'Başla! Cümleyi harfi harfine, noktalamasıyla yaz. İlk bitiren kazanır.';
+        sentenceStart(m.duration || 90);
+        break;
+      }
       $('#game-hint').textContent = 'Başla! Kelimeyi bitirince boşluk tuşuna bas.';
       if (game) {
         game.enable();
@@ -537,6 +720,14 @@ function handleMsg(m) {
       }
       break;
     case 'spectate':
+      if (m.sentence) {
+        buildSentenceGame(m.sentence, true, m.players);
+        for (const [id, pos] of Object.entries(m.positions || {})) sent.pos.set(Number(id), pos);
+        renderSentence();
+        $('#game-hint').textContent = 'Tur devam ediyor, izleyici olarak katıldın. Bir sonraki turda sen de yarışırsın.';
+        spectateTimer(m.remaining);
+        break;
+      }
       buildRoomGame(m.words, true);
       for (const [id, pr] of Object.entries(m.progress)) {
         const s = strips.get(Number(id));
@@ -556,6 +747,18 @@ function handleMsg(m) {
       }
       break;
     }
+    case 'sprog':
+      if (sent) {
+        sent.pos.set(m.id, m.pos);
+        renderSentence();
+      }
+      break;
+    case 'sresults':
+      if (sent) clearInterval(sent.tick);
+      spectateStop();
+      $('#countdown').classList.add('hidden');
+      showSentenceResults(m);
+      break;
     case 'end':
       if (game && !game.done) game.finish();
       spectateStop();
@@ -574,6 +777,8 @@ function handleMsg(m) {
       );
       break;
     case 'left': {
+      const l = sent && sent.lanes.get(m.id);
+      if (l) l.el.style.opacity = '.4';
       const s = strips.get(m.id);
       if (s) s.el.style.opacity = '.4';
       break;
@@ -714,6 +919,7 @@ $('#btn-ready').addEventListener('click', () => {
   wsSend({ t: 'ready', ready: !(me && me.ready) });
 });
 $('#btn-leave-lobby').addEventListener('click', () => leaveRoom());
+document.querySelectorAll('.modebtn').forEach((b) => b.addEventListener('click', () => wsSend({ t: 'setmode', mode: b.dataset.gm })));
 $('#btn-leave-results').addEventListener('click', () => (mode === 'room' ? leaveRoom() : show('home')));
 $('#btn-to-board').addEventListener('click', () => show('board'));
 $('#btn-copy').addEventListener('click', async () => {
