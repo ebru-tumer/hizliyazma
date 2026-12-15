@@ -170,7 +170,7 @@ const PLAYER_COLORS = ['#00f0ff', '#ff2a6d', '#9d4dff', '#39ff14', '#ff9a00', '#
 
 function createStrip(player, words, isMe, spectator) {
   const el = document.createElement('div');
-  el.className = 'strip' + (isMe ? ' me' : '') + (spectator ? ' spectator' : '');
+  el.className = 'strip' + (isMe ? ' me' : ' compact') + (spectator ? ' spectator' : '');
   // Kendi şeridim temanın vurgu rengi, diğerleri kendi renklerinde
   el.style.setProperty('--pc', isMe || player.id === undefined ? 'var(--yellow)' : PLAYER_COLORS[player.id % PLAYER_COLORS.length]);
   el.innerHTML =
