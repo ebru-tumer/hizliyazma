@@ -253,7 +253,15 @@ class Game {
     this.startAt = 0;
     this.input = strip.typedEl;
     this.onInput = this.onInput.bind(this);
+    // Enter tuşu da boşluk gibi kelimeyi geçirir
+    this.onKey = (e) => {
+      if (e.key !== 'Enter') return;
+      e.preventDefault();
+      this.input.value += ' ';
+      this.onInput();
+    };
     this.input.addEventListener('input', this.onInput);
+    this.input.addEventListener('keydown', this.onKey);
   }
 
   enable() {
@@ -345,6 +353,7 @@ class Game {
     clearInterval(this.tick);
     this.input.disabled = true;
     this.input.removeEventListener('input', this.onInput);
+    this.input.removeEventListener('keydown', this.onKey);
     $('#timer').textContent = '0:00';
     this.opts.onFinish({ typed: this.typed, wrongChars: this.wrongChars });
   }
@@ -353,6 +362,7 @@ class Game {
     clearInterval(this.tick);
     this.done = true;
     this.input.removeEventListener('input', this.onInput);
+    this.input.removeEventListener('keydown', this.onKey);
   }
 }
 
